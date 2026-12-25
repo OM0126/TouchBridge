@@ -1,0 +1,73 @@
+name: Signed release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    uses: ./.github/workflows/desktop-ci.yml
+  mobile:
+    uses: ./.github/workflows/mobile-ci.yml
+  package:
+    needs: [desktop, mobile]
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+      - name: Check versions and build Debian package
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export TB_VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$(awk '/^version:/ {print $2}' mobile/pubspec.yaml | cut -d+ -f1)" == "$TB_VERSION" ]]
+          sudo apt-get update
+          sudo apt-get install -y python3.12-venv python3.12-dev libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+          scripts/setup_linux.sh
+          scripts/build_linux.sh
+      - name: Sign Android package
+        env:
+          TB_KEYSTORE_BASE64: ${{ secrets.TB_KEYSTORE_BASE64 }}
+          TB_STORE_PASSWORD: ${{ secrets.TB_STORE_PASSWORD }}
+          TB_KEY_PASSWORD: ${{ secrets.TB_KEY_PASSWORD }}
+          TB_KEY_ALIAS: ${{ secrets.TB_KEY_ALIAS }}
+        run: |
+          umask 077
+          export TB_KEYSTORE="$RUNNER_TEMP/touchbridge.jks"
+          trap 'unlink "$TB_KEYSTORE"' EXIT
+          printf '%s' "$TB_KEYSTORE_BASE64" | base64 --decode > "$TB_KEYSTORE"
+          unset TB_KEYSTORE_BASE64
+          scripts/build_android.sh release
+      - run: cd dist && sha256sum *.apk *.deb > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-installers
+          path: |
+            dist/*.apk
+            dist/*.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
+  publish:
+    if: vars.TOUCHBRIDGE_PUBLISH == 'approved'
+    needs: package
+    runs-on: ubuntu-24.04
+    environment: public-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-installers
+      - run: sha256sum -c SHA256SUMS
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *.apk *.deb SHA256SUMS

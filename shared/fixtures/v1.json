@@ -1,0 +1,168 @@
+{
+  "valid": [
+    {
+      "version": 1,
+      "type": "hello"
+    },
+    {
+      "version": 1,
+      "type": "pair",
+      "name": "Om's Phone",
+      "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "version": 1,
+      "type": "auth",
+      "credential": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "version": 1,
+      "type": "ready",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "credential": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "version": 1,
+      "type": "heartbeat",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "version": 1,
+      "type": "move",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dx": 12.5,
+      "dy": -4.2
+    },
+    {
+      "version": 1,
+      "type": "click",
+      "sequence": 2,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "left"
+    },
+    {
+      "version": 1,
+      "type": "click",
+      "sequence": 3,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "right"
+    },
+    {
+      "version": 1,
+      "type": "scroll",
+      "sequence": 4,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dx": 0,
+      "dy": 15
+    },
+    {
+      "version": 1,
+      "type": "button_down",
+      "sequence": 5,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "left"
+    },
+    {
+      "version": 1,
+      "type": "button_up",
+      "sequence": 6,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "left"
+    },
+    {
+      "version": 1,
+      "type": "zoom",
+      "sequence": 7,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "amount": 1
+    },
+    {
+      "version": 1,
+      "type": "workspace",
+      "sequence": 8,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "direction": "left"
+    },
+    {
+      "version": 1,
+      "type": "error",
+      "code": "denied"
+    },
+    {
+      "version": 1,
+      "type": "disconnect"
+    }
+  ],
+  "invalid": [
+    {},
+    [],
+    {
+      "version": 2,
+      "type": "hello"
+    },
+    {
+      "version": 1,
+      "type": "auth",
+      "credential": ""
+    },
+    {
+      "version": 1,
+      "type": "move",
+      "dx": 3,
+      "dy": 1
+    },
+    {
+      "version": 1,
+      "type": "move",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dx": true,
+      "dy": 0
+    },
+    {
+      "version": 1,
+      "type": "move",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dx": 2049,
+      "dy": 1
+    },
+    {
+      "version": 1,
+      "type": "scroll",
+      "sequence": 0,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dx": 1,
+      "dy": 1
+    },
+    {
+      "version": 1,
+      "type": "click",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "middle"
+    },
+    {
+      "version": 1,
+      "type": "click",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "left",
+      "extra": "field"
+    },
+    {
+      "version": 1,
+      "type": "button_down",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "button": "right"
+    },
+    {
+      "version": 1,
+      "type": "shell",
+      "sequence": 1,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:touchbridge/gestures/gesture_engine.dart';
+import 'package:touchbridge/core/network/bridge.dart';
+
+void main() {
+  final events = <Packet>[];
+  late GestureEngine g;
+  setUp(() {
+    events.clear();
+    g = GestureEngine(events.add);
+  });
+  void down(int id, int ms) => g.down(id, Offset(id * 20, 0), ms);
+  test('one click per tap, double tap is two clicks', () {
+    down(1, 0);
+    g.up(1, 100);
+    expect(events.single['button'], 'left');
+    down(1, 140);
+    g.up(1, 180);
+    expect(events.length, 2);
+  });
+  test('two fingers right click only after both lift', () {
+    down(1, 0);
+    down(2, 20);
+    g.up(2, 40);
+    expect(events, isEmpty);
+    g.up(1, 60);
+    expect(events.single['button'], 'right');
+  });
+  test('movement, sensitivity and fractional counts', () {
+    g = GestureEngine(events.add, speed: 1.5);
+    down(1, 0);
+    g.move(1, const Offset(23, -2), 10);
+    g.up(1, 20);
+    expect(events.single, {'type': 'move', 'dx': 4.5, 'dy': -3.0});
+  });
+  test('scroll suppresses taps, moves and cursor jumps after lift', () {
+    down(1, 0);
+    down(2, 20);
+    g.move(1, const Offset(20, 18), 30);
+    g.move(2, const Offset(40, 18), 31);
+    g.up(1, 40);
+    g.move(2, const Offset(200, 180), 45);
+    g.up(2, 50);
+    expect(events.map((e) => e['type']), ['scroll', 'scroll']);
+    expect(events.first['dy'], 27);
+  });
+  test('pinch suppresses wheel and click', () {
+    down(1, 0);
+    down(2, 20);
+    g.move(1, const Offset(0, 0), 31);
+    g.move(2, const Offset(60, 0), 32);
+    g.up(1, 60);
+    g.up(2, 61);
+    expect(events, isEmpty);
+  });
+  test('drag released on cancel only once', () {
+    down(1, 0);
+    g.up(1, 40);
+    down(1, 60);
+    g.move(1, const Offset(30, 0), 200);
+    g.cancel();
+    g.up(1, 240);
+    expect(events.map((e) => e['type']), [
+      'click',
+      'button_down',
+      'move',
+      'button_up',
+    ]);
+  });
+  test('drag release on lift', () {
+    g = GestureEngine(events.add, threeDrag: true);
+    down(1, 0);
+    down(2, 10);
+    down(3, 20);
+    g.move(3, const Offset(100, 0), 50);
+    g.up(2, 60);
+    g.up(3, 70);
+    g.up(1, 80);
+    expect(events.map((e) => e['type']), ['button_down', 'move', 'button_up']);
+  });
+  test('finger added after movement cannot trigger right click', () {
+    down(1, 0);
+    g.move(1, const Offset(30, 0), 20);
+    down(2, 30);
+    g.up(1, 50);
+    g.up(2, 60);
+    expect(events.single['type'], 'move');
+  });
+  test('backoff and pairing restrictions', () {
+    expect([0, 1, 2, 5, 20].map((n) => backoff(n).inSeconds), [
+      1,
+      2,
+      4,
+      32,
+      32,
+    ]);
+    expect(localAddress('example.com'), false);
+    expect(localAddress('8.8.8.8'), false);
+    expect(() => Target.parse('{}'), throwsFormatException);
+    final t = Target('192.168.1.2', 8765, 'a' * 64, 'b' * 64, paired: true);
+    expect(Target.parse(t.save(), saved: true).secret, t.secret);
+    expect(() => Target.parse(t.save()), throwsFormatException);
+  });
+  test('shared v1 fixtures', () {
+    final fixtures = jsonDecode(
+      File('../shared/fixtures/v1.json').readAsStringSync(),
+    );
+    final messages = fixtures['valid'] as List;
+    final byType = {for (final m in messages) m['type']: m};
+    expect(hex(byType['ready']['nonce'], 32), true);
+    expect(hex(byType['auth']['credential'], 64), true);
+    expect(byType['move']['sequence'], 1);
+  });
+
+  test('parallel horizontal motion is not mistaken for pinch', () {
+    down(1, 0);
+    down(2, 20);
+    g.move(1, const Offset(32, 0), 31);
+    g.move(2, const Offset(52, 0), 32);
+    g.up(1, 60);
+    g.up(2, 61);
+    expect(events.single, {'type': 'scroll', 'dx': -36.0, 'dy': 0.0});
+  });
+  test('stationary second finger during a pinch does not right click', () {
+    down(1, 0);
+    down(2, 20);
+    g.move(1, const Offset(0, 0), 31);
+    g.up(1, 60);
+    g.up(2, 61);
+    expect(events, isEmpty);
+  });
+  test('tap duration, disabled tap and acceleration', () {
+    g = GestureEngine(events.add, tapMs: 120);
+    down(1, 0);
+    g.up(1, 121);
+    g = GestureEngine(events.add, tap: false, acceleration: true);
+    down(1, 150);
+    g.up(1, 160);
+    down(2, 170);
+    g.move(2, const Offset(60, 0), 175);
+    expect(events.single['dx'], greaterThan(20));
+  });
+}

@@ -1,0 +1,29 @@
+name: Ubuntu receiver
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y python3.12-venv python3.12-dev libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+      - run: scripts/setup_linux.sh
+      - run: .venv/bin/ruff check desktop scripts && .venv/bin/ruff format --check desktop scripts
+      - run: scripts/build_linux.sh
+      - run: |
+          cd dist
+          sha256sum -c touchbridge-ubuntu-amd64.deb.sha256
+          dpkg-deb --info touchbridge-ubuntu-amd64.deb
+          apt-get -s install ./touchbridge-ubuntu-amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-amd64
+          path: dist/*.deb*
+          if-no-files-found: error

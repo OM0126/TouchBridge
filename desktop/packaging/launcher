@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3.12 -I -B -c 'import sys; sys.path.insert(0,"/usr/lib/touchbridge"); from touchbridge.main import main; main()' "$@"

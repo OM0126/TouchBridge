@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "touchbridge"
+version = "0.1.0.dev0"
+description = "Local wireless trackpad receiver"
+requires-python = ">=3.12"
+dependencies = [
+  "evdev>=1.9,<2; sys_platform == 'linux'",
+  "websockets>=15,<17",
+  "cryptography>=44",
+  "ifaddr>=0.2,<1",
+  "zeroconf>=0.146,<1",
+  "qrcode[pil]>=8,<9",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.7,<7", "qasync>=0.28,<1"]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "jsonschema>=4.23,<5"]
+
+[tool.setuptools.packages.find]
+include = ["touchbridge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I", "UP"]
+
+[project.scripts]
+touchbridge = "touchbridge.main:main"
+
+[tool.setuptools.package-data]
+"touchbridge.gui" = ["*.svg"]

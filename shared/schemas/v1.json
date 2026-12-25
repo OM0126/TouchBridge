@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "axis": {
+      "type": "number",
+      "minimum": -2048,
+      "maximum": 2048
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "maxLength": 32
+    },
+    "secret": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "hello"
+        }
+      },
+      "required": [
+        "version",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "pair"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._'()-]*$"
+        },
+        "token": {
+          "$ref": "#/$defs/nonce"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "name",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "auth"
+        },
+        "credential": {
+          "$ref": "#/$defs/secret"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "credential"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "ready"
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "credential": {
+          "$ref": "#/$defs/secret"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "nonce"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "heartbeat"
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "nonce"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "disconnect"
+        }
+      },
+      "required": [
+        "version",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "error"
+        },
+        "code": {
+          "enum": [
+            "denied",
+            "busy",
+            "invalid",
+            "expired",
+            "unsupported",
+            "rate",
+            "paused"
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "move"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "dx": {
+          "$ref": "#/$defs/axis"
+        },
+        "dy": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "dx",
+        "dy"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "scroll"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "dx": {
+          "$ref": "#/$defs/axis"
+        },
+        "dy": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "dx",
+        "dy"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "click"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "button": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "button"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "button_down"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "button": {
+          "const": "left"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "button"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "button_up"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "button": {
+          "const": "left"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "button"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "zoom"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "amount": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "amount"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "type": {
+          "const": "workspace"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "direction": {
+          "enum": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sequence",
+        "nonce",
+        "direction"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
