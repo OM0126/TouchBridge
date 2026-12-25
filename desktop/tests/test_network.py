@@ -66,15 +66,16 @@ def test_limits(monkeypatch):
     assert not c.events
 
 
-def test_wss(tmp_path):
-    asyncio.run(exercise(tmp_path))
+@pytest.mark.parametrize("interface", [None, "lo"])
+def test_wss(tmp_path, interface):
+    asyncio.run(exercise(tmp_path, interface))
 
 
-async def exercise(root):
+async def exercise(root, interface):
     c = MockController()
     approve = AsyncMock(return_value=False)
     r = Receiver(root, c, approve)
-    server = await r.start("127.0.0.1", 0)
+    server = await r.start("127.0.0.1", 0, interface=interface)
     port = server.sockets[0].getsockname()[1]
     cert = x509.load_pem_x509_certificate((root / "identity.pem").read_bytes())
     context = ssl.create_default_context(cadata=cert.public_bytes(Encoding.PEM).decode())

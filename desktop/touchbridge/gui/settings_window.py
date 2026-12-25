@@ -16,6 +16,9 @@ from PySide6.QtWidgets import (
 )
 
 AUTOSTART = Path.home() / ".config/autostart/touchbridge.desktop"
+TAILSCALE = "tailscale0"
+TAILSCALE_RANGE = ipaddress.ip_network("100.64.0.0/10")
+LAN_RANGES = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12")))
 
 
 def interfaces() -> dict[str, str]:
@@ -29,13 +32,28 @@ def interfaces() -> dict[str, str]:
             if not entry.is_IPv4:
                 continue
             addr = ipaddress.ip_address(entry.ip)
-            if any(
-                addr in ipaddress.ip_network(cidr)
-                for cidr in ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12")
-            ):
+            if adapter.nice_name == TAILSCALE:
+                if addr in TAILSCALE_RANGE:
+                    result[entry.ip] = TAILSCALE
+            elif any(addr in network for network in LAN_RANGES):
                 result[entry.ip] = adapter.nice_name
-    # Prefer a Wi-Fi card to a virtual bridge when no address was chosen.
     return dict(sorted(result.items(), key=lambda item: not item[1].startswith("wl")))
+
+
+def selected_host(prefs: QSettings, available: dict[str, str]) -> str:
+    """Follow DHCP changes on the selected adapter without switching networks."""
+    host = prefs.value("host", "")
+    name = prefs.value("interface", "")
+    if name:
+        if available.get(host) == name:
+            return host
+        return next((ip for ip, adapter in available.items() if adapter == name), "")
+    if host:  # Legacy settings stored only an IP.
+        return host if host in available else ""
+    return next(
+        (ip for ip, adapter in available.items() if adapter.startswith(("wl", "en", "eth"))),
+        "",
+    )
 
 
 def login_start(enabled: bool) -> None:
@@ -58,13 +76,23 @@ class SettingsWindow(QDialog):
         self.prefs = prefs
         form = QFormLayout(self)
         self.host = QComboBox()
-        for ip, name in interfaces().items():
-            self.host.addItem(f"{name}  ·  {ip}", ip)
-        self.host.setCurrentIndex(max(0, self.host.findData(prefs.value("host", ""))))
+        self.available = interfaces()
+        for ip, name in self.available.items():
+            label = "Tailscale" if name == TAILSCALE else name
+            self.host.addItem(f"{label}  ·  {ip}", ip)
+        self.host.setPlaceholderText("Choose an active adapter")
+        self.host.setCurrentIndex(self.host.findData(selected_host(prefs, self.available)))
         self.port = QSpinBox()
         self.port.setRange(1024, 65535)
         self.port.setValue(prefs.value("port", 8765, int))
         form.addRow("Network interface", self.host)
+        hint = QLabel(
+            "Same network? Choose Wi-Fi or Ethernet.\n"
+            "Different networks? Sign in to Tailscale on both devices, "
+            "then reopen Settings and choose Tailscale."
+        )
+        hint.setWordWrap(True)
+        form.addRow(hint)
         form.addRow("Port", self.port)
         self.flags = {}
         for key, title, default in [
@@ -91,7 +119,9 @@ class SettingsWindow(QDialog):
     def save(self) -> None:
         login_start(self.flags["login"].isChecked())
         if self.host.isEnabled() and self.host.currentData():
-            self.prefs.setValue("host", self.host.currentData())
+            host = self.host.currentData()
+            self.prefs.setValue("host", host)
+            self.prefs.setValue("interface", self.available[host])
         self.prefs.setValue("port", self.port.value())
         for key, box in self.flags.items():
             self.prefs.setValue(key, box.isChecked())

@@ -11,12 +11,24 @@ bool hex(Object? value, int length) =>
     value.length == length &&
     !RegExp('[^0-9a-f]').hasMatch(value);
 
-bool localAddress(String host) {
+InternetAddress? _ipv4(String host) {
   final ip = InternetAddress.tryParse(host);
   if (ip == null || ip.type != InternetAddressType.IPv4 || ip.address != host) {
-    return false;
+    return null;
   }
-  final b = ip.rawAddress;
+  return ip;
+}
+
+// Tailscale normally assigns addresses in 100.64.0.0/10. An address in
+// this range is only a route hint. The TLS pin still identifies the PC.
+bool tailscaleAddress(String host) {
+  final b = _ipv4(host)?.rawAddress;
+  return b != null && b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+}
+
+bool localAddress(String host) {
+  final b = _ipv4(host)?.rawAddress;
+  if (b == null) return false;
   return b[0] == 10 ||
       b[0] == 192 && b[1] == 168 ||
       b[0] == 172 && b[1] >= 16 && b[1] <= 31 ||
@@ -34,7 +46,7 @@ class Target {
     this.secret, {
     this.paired = false,
   }) {
-    if (!localAddress(host) ||
+    if (!(localAddress(host) || tailscaleAddress(host)) ||
         port < 1 ||
         port > 65535 ||
         !hex(fingerprint, 64) ||
@@ -42,6 +54,10 @@ class Target {
       throw const FormatException();
     }
   }
+  String get unreachable => tailscaleAddress(host)
+      ? 'Cannot reach $host:$port. Connect both devices to the same Tailscale network and start the PC server on Tailscale.'
+      : 'Cannot reach $host:$port. Start the PC server on the same Wi-Fi or scan a new Tailscale code for different networks.';
+
   factory Target.parse(String text, {bool saved = false}) {
     if (text.length > 1024) throw const FormatException();
     final p = jsonDecode(text);
@@ -97,8 +113,9 @@ class Bridge {
   Future<void> run(
     Target device,
     String name,
-    void Function(Target) ready,
-  ) async {
+    void Function(Target) ready, {
+    void Function()? awaitingApproval,
+  }) async {
     // There are no CA roots in this context. Only this desktop's leaf is trusted.
     final client = _client = HttpClient(
       context: SecurityContext(withTrustedRoots: false),
@@ -173,6 +190,7 @@ class Bridge {
             ),
           );
           sent = true;
+          if (!device.paired) awaitingApproval?.call();
         } else if (sent &&
             !connected &&
             p['type'] == 'ready' &&

@@ -1,9 +1,34 @@
 # Install TouchBridge
 
-For the packaged preview, open [GitHub Releases](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.1.0).
+For the 0.1.1 preview, open [GitHub Releases](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.1.1).
 Choose the APK on Android and the .deb on Ubuntu under **Assets**.
 The source archives are for developers. You can skip the developer setup and
 go directly to [Ubuntu](#ubuntu-development-package) or [Android](#android-development-build).
+
+## Connect across different networks
+
+Use the updated 0.1.1 builds on **both** devices. The older 0.1.0 preview
+only supports local Wi-Fi.
+
+1. Connect the PC and phone to the same trusted Tailscale network.
+   On a PC with [Tailscale for Linux](https://tailscale.com/docs/install/linux)
+   installed, run `sudo tailscale up` and sign in. Connect
+   [Tailscale for Android](https://tailscale.com/docs/install/android)
+   with the same account. Check that both devices appear online.
+2. In TouchBridge on Ubuntu, stop the server if running. Open Settings,
+   select **Tailscale** and save. If missing, check `tailscale ip -4`
+   and reopen Settings after connecting.
+3. Click **Start server** and approve the Ubuntu permission prompt.
+   Check that the receiver shows Tailscale and the PC's 100.x address.
+4. In the phone app, cancel any old connection attempt, tap **Scan QR code**
+   and scan the PC's current pairing code. Approve the phone on Ubuntu.
+   Nearby discovery only works locally. You can also choose **Manual** on
+   Ubuntu and **Enter IP address** on the phone.
+
+Keep Tailscale connected on both devices. The private network must allow
+the phone to reach the PC's selected TCP port (default 8765). No router
+port forwarding is needed. For local use without Tailscale, select the
+Wi-Fi or Ethernet interface and scan its code instead.
 
 ## Ubuntu 24.04 developer setup
 

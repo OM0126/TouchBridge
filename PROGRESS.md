@@ -17,10 +17,13 @@ Development preview, 25 December 2026. The owner approved a public GitHub prerel
 
 ## Local artifacts
 
+The 0.1.1 preview builds add optional Tailscale support for different networks.
+The published 0.1.0 preview remains LAN-only. See [setup](docs/installation.md#connect-across-different-networks).
+
 | File under dist/ | Verification |
 | --- | --- |
-| touchbridge-android-debug.apk | Version 0.1.0 (1), io.github.om0126.touchbridge, minimum API 24, target 36. Debug signature only. |
-| touchbridge-ubuntu-amd64.deb | Version 0.1.0~dev1, Ubuntu 24.04 x86-64. APT simulation only. |
+| touchbridge-android-debug.apk | Version 0.1.1 (2), io.github.om0126.touchbridge, minimum API 24, target 36. Debug signature matches the prior local build. |
+| touchbridge-ubuntu-amd64.deb | Version 0.1.1~dev1, Ubuntu 24.04 x86-64. Installed and verified on the development PC. |
 | SHA256SUMS | Run `(cd dist && sha256sum -c SHA256SUMS)` from this repository. |
 
 Gradle preparation and assembly must run sequentially. An initial lock timeout
@@ -36,10 +39,12 @@ test date and results. Never paste the pairing screen, codes or trust data here.
 
 ## Verification log
 
-- Python and Qt — 61 tests passed, including pairing from the offscreen approval
-  dialog, pausing during a simulated drag, stale input and replay rejection.
-- Dart/Flutter — analyzer clean, 16 tests passed, including raw touch callbacks,
-  settings reload, horizontal scrolling, gesture conflicts and cancellation.
+- Python and Qt — 64 tests passed, including a device-bound listener on loopback,
+  simulated Tailscale selection and loss, approval, stale input and replay rejection.
+- Dart/Flutter — analyzer clean, 18 tests passed, including Tailscale QR validation,
+  raw touch callbacks, settings reload, horizontal scrolling and cancellation.
+- Live pairing across two networks still needs a connected Tailscale account
+  on both devices and an Android phone with the new APK.
 - Interoperability — a Dart client rejected a wrong pin and used a throwaway
   loopback TLS identity to pair, send input and reconnect. Two runs measured
   heartbeat RTT samples of 1.54, 0.86, 1.74 and 1.35 ms. These cannot establish

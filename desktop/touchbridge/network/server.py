@@ -1,4 +1,5 @@
 import asyncio
+import socket
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -35,21 +36,33 @@ class Receiver:
         self.device: str | None = None
         self.key: str | None = None
 
-    async def start(self, host: str, port: int = 8765) -> Server:
-        return await serve(
-            self.handle,
-            host,
-            port,
-            ssl=self.context,
-            origins=[None],
-            max_size=MAX_SIZE,
-            max_queue=8,
-            compression=None,
-            open_timeout=5,
-            close_timeout=1,
-            ping_interval=None,
-            server_header=None,
-        )
+    async def start(self, host: str, port: int = 8765, *, interface: str | None = None) -> Server:
+        options = {
+            "ssl": self.context,
+            "origins": [None],
+            "max_size": MAX_SIZE,
+            "max_queue": 8,
+            "compression": None,
+            "open_timeout": 5,
+            "close_timeout": 1,
+            "ping_interval": None,
+            "server_header": None,
+        }
+        if interface is None:
+            return await serve(self.handle, host, port, **options)
+        # Linux may accept traffic for a local address on another interface.
+        # Keep VPN listeners on the tunnel, including during route changes.
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            listener.setsockopt(
+                socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0"
+            )
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((host, port))
+            return await serve(self.handle, sock=listener, **options)
+        except BaseException:
+            listener.close()
+            raise
 
     async def disconnect(self) -> None:
         if self.owner:

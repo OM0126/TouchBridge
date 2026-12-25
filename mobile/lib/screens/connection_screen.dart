@@ -130,6 +130,14 @@ class _Connection extends State<ConnectionScreen> {
                 ),
                 const SizedBox(height: 16),
                 Text(widget.status),
+                if (!widget.busy) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'On different networks? Connect both devices to Tailscale. '
+                    'Choose Tailscale in PC Settings, start the server and scan its QR code. '
+                    'Nearby computers only shows devices on local Wi-Fi.',
+                  ),
+                ],
                 if (problem != null)
                   Text(
                     problem!,
@@ -279,13 +287,13 @@ class _Form extends State<_Manual> {
                   Target(
                     host.trim(),
                     int.parse(port),
-                    pin.trim().toLowerCase(),
+                    pin.replaceAll(RegExp(r'\s+'), '').toLowerCase(),
                     token.trim().toLowerCase(),
                   ),
                 );
               } catch (_) {
                 setState(
-                  () => issue = 'Check local IPv4 address, port, 64-digit fingerprint and 32-digit token.',
+                  () => issue = 'Check the LAN or Tailscale IPv4 address, port, 64-digit fingerprint and 32-digit token.',
                 );
               }
             },

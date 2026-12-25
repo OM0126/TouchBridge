@@ -1,7 +1,8 @@
 # Security model
 
 Treat a paired phone like a physical mouse. Anyone able to use it can click
-through the current desktop. Run only on a trusted LAN. Pause or stop before
+through the current desktop. Run only on a trusted LAN or a private Tailscale
+network with access limited to the intended devices. Pause or stop before
 leaving the computer unattended. The receiver does not monitor the lock screen.
 
 - The desktop creates an EC certificate locally. The leaf fingerprint is the

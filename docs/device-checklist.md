@@ -22,3 +22,7 @@ session type, router band and test date. No box below is a simulated pass.
       For the latter use high-speed video of finger and display together.
 - [ ] Exercise at least 30 minutes of input. Check CPU, memory, battery and heat.
 - [ ] Check tray, start on login, stop, clean package removal and credential reset.
+- [ ] Put the phone on cellular and the PC on Wi-Fi. Connect both to Tailscale,
+      select Tailscale on the receiver, scan its QR, approve and verify movement.
+      Change Wi-Fi with the tunnel up and test reconnect. Disconnect Tailscale on
+      the PC and verify the receiver stops when its tunnel address disappears.

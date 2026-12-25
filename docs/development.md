@@ -65,5 +65,5 @@ pubspec version, increasing Android build number and desktop package version.
 A vX.Y.Z tag runs both test suites and packages installers. Publication additionally
 requires the TOUCHBRIDGE_PUBLISH repository variable set to approved and the
 public-release environment review. Keep it unset until the owner approves a
-release. The preview-0.1.0 tag is for a manually uploaded test build and does
-not trigger the production signing workflow.
+release. Manual testing builds use preview-X.Y.Z tags. Only vX.Y.Z tags
+trigger the production signing workflow.

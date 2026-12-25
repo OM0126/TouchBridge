@@ -1,18 +1,18 @@
 # TouchBridge
 
-Use an Android touchscreen as a relative mouse for Ubuntu 24.04 over local
-Wi-Fi. The phone recognizes gestures. The computer authenticates the phone and
-creates a Linux virtual mouse. No account or internet connection is needed
-during use.
+Use an Android touchscreen as a relative mouse for Ubuntu 24.04. Local Wi-Fi
+works offline without an account. For **different networks**, use the
+[Tailscale setup](docs/installation.md#connect-across-different-networks)
+with the 0.1.1 preview on both devices.
 
 **Development preview.** The Linux device has accepted bounded motion on a
 Wayland host. The Dart client and Python server have exchanged input over TLS
 on loopback. The complete phone-to-desktop experience still needs physical
 testing. The Android preview uses a debug signing key.
 
-## Install the 0.1.0 preview
+## Install the 0.1.1 preview
 
-[Download Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.0/touchbridge-android-debug.apk) · [Download Ubuntu 24.04 package (amd64)](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.0/touchbridge-ubuntu-amd64.deb) · [SHA-256 checksums](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.0/SHA256SUMS)
+[Download Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/touchbridge-android-debug.apk) · [Download Ubuntu 24.04 package (amd64)](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/touchbridge-ubuntu-amd64.deb) · [SHA-256 checksums](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/SHA256SUMS)
 
 Scan this **download code** with your phone’s regular camera to get the APK.
 
@@ -20,10 +20,11 @@ Scan this **download code** with your phone’s regular camera to get the APK.
 
 1. On Android, open the downloaded APK. If asked, allow your browser to install
    this app, then switch that permission off again.
-2. On Ubuntu, install the .deb and open TouchBridge. Select the Wi-Fi adapter
-   under **Settings** and click **Start server**.
-3. Join the same Wi-Fi on your phone. In TouchBridge, tap **Scan QR code** and
-   scan the **pairing code** on the Ubuntu app. Approve the phone on Ubuntu.
+2. On Ubuntu, install the .deb and open TouchBridge. In **Settings**, choose
+   Wi-Fi for the same local network or Tailscale for different networks.
+   For Tailscale, connect both devices to the same Tailscale network first.
+3. Click **Start server** on Ubuntu. In TouchBridge on Android, tap **Scan QR code**
+   and scan the **pairing code** shown by the Ubuntu app. Approve the phone on Ubuntu.
 
 See the [installation and verification guide](docs/installation.md) before testing.
 GitHub only distributes the files. The phone connects directly to your computer.

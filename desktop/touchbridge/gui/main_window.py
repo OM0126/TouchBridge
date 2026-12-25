@@ -26,7 +26,7 @@ from ..network.discovery import advertise
 from ..network.server import Receiver
 from ..security.authentication import TrustStore
 from ..services.permissions import open_mouse
-from .settings_window import SettingsWindow, interfaces
+from .settings_window import TAILSCALE, SettingsWindow, interfaces, selected_host
 from .system_tray import SystemTray
 
 log = logging.getLogger("touchbridge")
@@ -97,9 +97,7 @@ class MainWindow(QWidget):
         self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qr.setMinimumHeight(185)
         self.qr.setStyleSheet("background:#202429; border-radius:12px; color:#b8c6c6;padding:12px")
-        self.qr.setText(
-            "1   Select your Wi-Fi in Settings\n\n2   Start the server\n\n3   Scan the code on your phone"
-        )
+        self.show_instructions()
         layout.addWidget(self.qr)
         self.manual = QLabel()
         self.manual.setTextFormat(Qt.TextFormat.PlainText)
@@ -132,15 +130,25 @@ class MainWindow(QWidget):
         self.reload_devices()
         self.refresh()
 
-    def configure(self) -> None:
-        if not self.receiver:
-            self.host = self.prefs.value("host", "") or next(iter(interfaces()), "")
-        if self.mock:
-            self.host = "127.0.0.1"
-        self.port = self.prefs.value("port", 8765, int)
-        self.address.setText(
-            f"{socket.gethostname()}   ·   {self.host or 'Select interface'}   ·   {self.port}"
+    def show_instructions(self) -> None:
+        self.qr.setText(
+            "1   In Settings, choose Wi-Fi for local use\n"
+            "     or Tailscale for different networks\n\n"
+            "2   Start the server\n\n3   Scan the code in TouchBridge"
         )
+
+    def select_address(self, available: dict[str, str]) -> None:
+        self.host = "127.0.0.1" if self.mock else selected_host(self.prefs, available)
+        self.adapter = available.get(self.host, "")
+        route = "Tailscale  ·  " if self.adapter == TAILSCALE else ""
+        self.address.setText(
+            f"{socket.gethostname()}   ·   {route}{self.host or 'Select interface'}   ·   {self.port}"
+        )
+
+    def configure(self) -> None:
+        self.port = self.prefs.value("port", 8765, int)
+        if not self.receiver:
+            self.select_address(interfaces())
         log.setLevel(
             logging.INFO if self.prefs.value("diagnostics", False, bool) else logging.WARNING
         )
@@ -229,11 +237,17 @@ class MainWindow(QWidget):
 
     @asyncSlot()
     async def check_network(self) -> None:
-        if self.receiver and self.start.isEnabled() and self.host not in interfaces():
+        if not self.start.isEnabled():
+            return
+        available = interfaces()
+        if not self.receiver:
+            self.select_address(available)
+        elif available.get(self.host) != self.adapter:
             self.start.setEnabled(False)
             try:
                 await self.stop()
-                self.status.setText("Network changed. Select an interface and restart.")
+                self.select_address(available)
+                self.status.setText("Network changed. Check Settings and start the server again.")
             finally:
                 self.start.setEnabled(True)
 
@@ -263,7 +277,9 @@ class MainWindow(QWidget):
                 status += f" · {r.session.rtt_ms:.1f} ms RTT"
         elif self.deadline:
             status += f" · Code expires in {int(self.deadline - time.monotonic()) + 1}s"
-        if self.discovery_failed:
+        if self.adapter == TAILSCALE and not r.session and not r.paused:
+            status += " · Use QR or Manual with Tailscale connected on your phone."
+        elif self.discovery_failed:
             status += " · Discovery unavailable. Use the code."
         self.status.setText(status)
         self.tray.setToolTip("TouchBridge · " + status)
@@ -303,6 +319,7 @@ class MainWindow(QWidget):
         await self.stack.aclose()
         self.receiver = None
         self.last_device = None
+        self.show_instructions()
         self.status.setText("Server stopped")
         self.tray.setToolTip("TouchBridge · stopped")
         self.start.setText("Start server")
@@ -319,17 +336,23 @@ class MainWindow(QWidget):
             if self.receiver:
                 await self.stop()
                 return
-            if not self.mock and self.host not in interfaces():
-                raise ValueError("Select an active private IP address in Settings.")
+            self.select_address(interfaces())
+            if not self.host:
+                raise ValueError("Choose an active LAN or Tailscale adapter in Settings.")
             self.status.setText("Starting… Authorize temporary mouse access if prompted.")
             controller = MockController() if self.mock else await asyncio.to_thread(open_mouse)
             self.stack.enter_context(controller)
+            if not self.mock and interfaces().get(self.host) != self.adapter:
+                raise ValueError("Network changed during startup. Check Settings and retry.")
             r = Receiver(self.directory, controller, self.approve)
             host = "127.0.0.1" if self.mock else self.host
-            listener = await self.stack.enter_async_context(await r.start(host, self.port))
+            tunnel = TAILSCALE if self.adapter == TAILSCALE else None
+            listener = await self.stack.enter_async_context(
+                await r.start(host, self.port, interface=tunnel)
+            )
             self.port = listener.sockets[0].getsockname()[1]
             self.discovery_failed = False
-            if not self.mock:
+            if not self.mock and self.adapter != TAILSCALE:
                 try:
                     await self.stack.enter_async_context(advertise(host, self.port))
                 except OSError:

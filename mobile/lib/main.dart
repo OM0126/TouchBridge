@@ -65,7 +65,7 @@ class _Home extends ConsumerState<Home> with WidgetsBindingObserver {
   Bridge? link;
   Timer? retry;
   bool splash = true, busy = false, active = false, background = false;
-  String status = 'Open TouchBridge on Ubuntu and join the same Wi-Fi network.';
+  String status = 'Start the server on your PC, then scan its pairing code.';
   String phone = 'Android phone';
   int failures = 0;
   bool resumeSession = false;
@@ -153,28 +153,35 @@ class _Home extends ConsumerState<Home> with WidgetsBindingObserver {
     setState(() {
       busy = true;
       active = false;
-      status = target.paired
-          ? 'Connecting…'
-          : 'Approve this phone on the desktop.';
+      status = 'Connecting to ${target.host}…';
     });
     String reason = 'Connection lost. Check Wi-Fi and the desktop server.';
     var again = true;
     try {
-      await bridge.run(target, phone, (paired) {
-        if (!mounted || bridge != link) return;
-        target = paired;
-        failures = 0;
-        saved = [
-          paired,
-          ...saved.where((e) => e.fingerprint != paired.fingerprint),
-        ];
-        _save();
-        WakelockPlus.toggle(enable: ref.read(preferences)['awake'] == true);
-        setState(() {
-          active = true;
-          busy = false;
-        });
-      });
+      await bridge.run(
+        target,
+        phone,
+        (paired) {
+          if (!mounted || bridge != link) return;
+          target = paired;
+          failures = 0;
+          saved = [
+            paired,
+            ...saved.where((e) => e.fingerprint != paired.fingerprint),
+          ];
+          _save();
+          WakelockPlus.toggle(enable: ref.read(preferences)['awake'] == true);
+          setState(() {
+            active = true;
+            busy = false;
+          });
+        },
+        awaitingApproval: () {
+          if (mounted && bridge == link) {
+            setState(() => status = 'Approve this phone on the desktop.');
+          }
+        },
+      );
     } on HandshakeException {
       reason = 'Cannot verify the computer. Check the fingerprint and device clocks.';
       again = false;
@@ -184,8 +191,12 @@ class _Home extends ConsumerState<Home> with WidgetsBindingObserver {
     } on FormatException {
       reason = 'Incompatible desktop response.';
       again = false;
+    } on TimeoutException {
+      reason = target.unreachable;
+    } on IOException {
+      reason = target.unreachable;
     } catch (_) {
-      reason = 'Cannot reach the computer. Check Wi-Fi, address and port.';
+      reason = 'Connection failed. Check the PC and scan a new pairing code.';
     }
     if (!mounted || link != bridge) return;
     _stop(reason);

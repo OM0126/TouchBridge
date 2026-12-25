@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Build on Ubuntu amd64"; exit 1; }
-version=${TB_VERSION:-0.1.0~dev1}
+version=${TB_VERSION:-0.1.1~dev1}
 dpkg --validate-version "$version"
 mkdir -p dist
 stage=$(mktemp -d)
