@@ -1,0 +1,55 @@
+name: Windows and macOS receivers
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "./desktop[gui]" "pyinstaller>=6.14,<7"
+      - run: python desktop/packaging/build_native.py
+      - name: Configure, test and archive macOS app
+        if: runner.os == 'macOS'
+        run: |
+          plist=dist/TouchBridge.app/Contents/Info.plist
+          for key in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Add :$key string Connect your phone as a Bluetooth trackpad." "$plist"
+          done
+          codesign --force --deep --sign - dist/TouchBridge.app
+          codesign --verify --deep dist/TouchBridge.app
+          QT_QPA_PLATFORM=offscreen dist/TouchBridge.app/Contents/MacOS/TouchBridge --smoke-test
+          ditto -c -k --keepParent dist/TouchBridge.app dist/touchbridge-${{ matrix.target }}.zip
+      - name: Test and archive Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $process = Start-Process dist/TouchBridge/TouchBridge.exe -ArgumentList '--smoke-test' -PassThru
+          if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw "Startup failed" }
+          Compress-Archive -Path dist/TouchBridge -DestinationPath dist/touchbridge-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/touchbridge-${{ matrix.target }}.zip
+          compression-level: 0
+          if-no-files-found: error

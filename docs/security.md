@@ -1,36 +1,9 @@
-# Security model
+# Permissions and trust
 
-Treat a paired phone like a physical mouse. Anyone able to use it can click
-through the current desktop. Run only on a trusted LAN or a private Tailscale
-network with access limited to the intended devices. Pause or stop before
-leaving the computer unattended. The receiver does not monitor the lock screen.
+Only accept matching pairing prompts you initiated. Device names can be imitated. Android requests a secure Bluetooth Classic connection. The receiver checks OS pairing and requires desktop approval before opening input devices. Pairing security depends on the operating systems, adapters and pairing method. There is no second application encryption layer.
 
-- The desktop creates an EC certificate locally. The leaf fingerprint is the
-  SHA-256 digest of the DER certificate. The Android client uses a dedicated
-  TLS context and requires that exact digest and the certificate validity dates
-  before it sends any secret. Check your device clocks.
-- A QR code contains the private network address, port, version, fingerprint
-  and a random 128-bit token. The token expires in two minutes and is consumed
-  before approval. For manual entry copy the full fingerprint and token from
-  the desktop itself. Never obtain them from the discovered service.
-- Approval identifies the phone by its reported model. This is a label that
-  can be spoofed. Approve only a pairing you just initiated. A new random
-  256-bit credential is sent inside TLS. The phone uses Flutter secure storage.
-  The desktop stores a digest, device label and TLS identity under
-  ~/.config/touchbridge with directory mode 0700 and secret files mode 0600.
-  The certificate key relies on local filesystem protection.
-- Revocation immediately disconnects the matching session. Forgetting on the
-  phone alone does not revoke the desktop entry. If a phone is lost, remove
-  it on the desktop. To rotate the identity, stop the receiver, remove its
-  identity.pem and trusted.json together, forget it on the phones and pair again.
-- Sequence, server nonce, heartbeat and session checks limit stale input.
-  A clean or detected disconnect releases held buttons. A silent network
-  failure expires after about 1.5 seconds. Sessions expire after eight hours.
-  There is no generic key, command, path or script message.
-- The local permission grant is powerful. See installation.md. The receiver
-  needs an open descriptor throughout the session and closes it on stop.
-- No analytics, remote backend or touch-event persistence is part of the app.
-  Do not send screenshots of live codes, device data or private keys in reports.
+An allowed phone can control the active desktop. The protocol accepts pointer actions and fixed gesture shortcuts. It has no arbitrary typing or command interface. Close the receiver to stop control. Forget the device on both systems to revoke pairing.
 
-See the [OWASP WebSocket security guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html).
-An independent security audit and Android device verification remain outstanding.
+On Ubuntu, TouchBridge runs as the desktop user. When access is missing it uses a polkit prompt to request a four-second user ACL on a root-only /dev/uinput. During that time other processes under the same account could open it. The helper refuses a custom ACL. Open virtual mouse and gesture devices remain usable until disconnected. Avoid running the application as root or making uinput world writable.
+
+The Android app stores preferences and the last computer address locally. Old 0.1.x configuration may remain on disk after updating. The Bluetooth receiver ignores it. This preview has not had an independent security review.

@@ -24,6 +24,7 @@ class Session:
         self.sequence = 0
         self.dragging = False
         self.limit = Window(240, 1)
+        self.gestures = Window(14, 1)
         self.start = self.last_echo = time.monotonic()
         self.nonces: dict[str, float] = {}
         self.last_echoed_probe = -1.0
@@ -74,7 +75,11 @@ class Session:
         elif kind == "button_up" and self.dragging:
             self.dragging = False
             self.controller.release_left()
-        elif kind in ("workspace", "zoom"):
-            raise Refused("unsupported")
+        elif not self.dragging and kind in ("workspace", "zoom"):
+            self.gestures.take()
+            if kind == "workspace":
+                self.controller.switch_workspace(msg["direction"])
+            else:
+                self.controller.zoom(msg["amount"])
         else:
             raise Refused()

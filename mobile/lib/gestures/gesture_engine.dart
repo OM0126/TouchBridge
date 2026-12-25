@@ -3,7 +3,7 @@ import 'dart:ui';
 
 typedef Emit = void Function(Map<String, dynamic>);
 
-enum Mode { pending, moving, scrolling, pinching, dragging, blocked }
+enum Mode { pending, moving, scrolling, pinching, swiping, dragging, blocked }
 
 class Finger {
   final Offset start;
@@ -21,10 +21,12 @@ class GestureEngine {
     this.tap = true,
     this.tapMs = 220,
     this.threeDrag = false,
+    this.swipes = true,
+    this.pinch = false,
   });
   final Emit emit;
   final double speed, wheel;
-  final bool acceleration, natural, tap, threeDrag;
+  final bool acceleration, natural, tap, threeDrag, swipes, pinch;
   final int tapMs;
   final fingers = <int, Finger>{};
   Mode mode = Mode.pending;
@@ -32,6 +34,7 @@ class GestureEngine {
   int? _lastTap;
   Offset _tapAt = Offset.zero, _base = Offset.zero, _previous = Offset.zero;
   double _span = 0;
+  int _zoom = 0;
   bool _second = false, _lifting = false, _tapAllowed = true;
 
   Offset get _center =>
@@ -59,6 +62,7 @@ class GestureEngine {
     _lastMove = ms;
     if (fingers.length == 2) {
       _span = _distance;
+      _zoom = 0;
       _second = false;
     }
     if (_lifting || mode != Mode.pending || fingers.length > 3) {
@@ -85,7 +89,7 @@ class GestureEngine {
         final pinch = (_distance - _span).abs();
         if (!bothMoved && pinch > travel.distance * 1.35) return;
         if (pinch >= 8 && pinch > travel.distance * 1.35) {
-          mode = Mode.pinching; // Native mouse backend cannot zoom.
+          mode = Mode.pinching;
         } else if (travel.distance >= 5 && pinch < travel.distance * 1.35) {
           mode = Mode.scrolling;
         } else {
@@ -93,10 +97,8 @@ class GestureEngine {
         }
       } else if (travel.distance >= (count == 3 ? 8 : 2)) {
         if (count == 3 && !threeDrag) {
-          mode = Mode.blocked;
-          return;
-        }
-        if (count == 3 || _second && ms - _first >= 110) {
+          mode = swipes ? Mode.swiping : Mode.blocked;
+        } else if (count == 3 || _second && ms - _first >= 110) {
           mode = Mode.dragging;
           emit({'type': 'button_down', 'button': 'left'});
         } else {
@@ -105,6 +107,35 @@ class GestureEngine {
       } else {
         return;
       }
+    }
+    if (mode == Mode.pinching) {
+      // One zoom step per 32 logical pixels. Keep a little hysteresis
+      // so alternating pointer events cannot undo a step immediately.
+      final remaining = _distance - _span - 32 * _zoom;
+      if (pinch && remaining.abs() >= 36) {
+        final step = remaining.sign.toInt();
+        _zoom += step;
+        emit({'type': 'zoom', 'amount': step});
+      }
+      return;
+    }
+    if (mode == Mode.swiping) {
+      final x = travel.dx.abs(), y = travel.dy.abs();
+      if (max(x, y) >= 52 &&
+          max(x, y) > min(x, y) * 1.35 &&
+          fingers.values.every((finger) {
+            final d = finger.point - finger.start;
+            return x > y
+                ? d.dx * travel.dx.sign > 20
+                : d.dy * travel.dy.sign > 20;
+          })) {
+        final direction = x > y
+            ? (travel.dx < 0 ? 'left' : 'right')
+            : (travel.dy < 0 ? 'up' : 'down');
+        mode = Mode.blocked;
+        emit({'type': 'workspace', 'direction': direction});
+      }
+      return;
     }
     final delta = center - _previous;
     final dt = max(1, ms - _lastMove);

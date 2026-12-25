@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.0 Bluetooth preview
+
+- Replaced network setup with a Bluetooth computer list and per-session approval.
+- Added six trackpad colors, pinch zoom and workspace shortcuts.
+- Simplified the Ubuntu receiver and added experimental Windows and macOS builds.
+
 ## 0.1.1 preview
 
 - Added optional QR and manual pairing over Tailscale for devices on different

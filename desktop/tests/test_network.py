@@ -1,20 +1,15 @@
 import asyncio
 import json
-import ssl
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives.serialization import Encoding
-from websockets.asyncio.client import connect
 
 from touchbridge.controllers.mock_controller import MockController
+from touchbridge.network.bluetooth import Bluetooth
 from touchbridge.network.protocol import Refused, decode, frame
-from touchbridge.network.server import Receiver
 from touchbridge.network.session import Session, Window
-from touchbridge.security.authentication import TrustStore
-from touchbridge.security.pairing import Pairing
+from touchbridge.network.stream import exchange
 
 FIX = json.loads((Path(__file__).parents[2] / "shared/fixtures/v1.json").read_text())
 
@@ -29,7 +24,7 @@ def test_invalid(msg):
 
 def test_decoder():
     for msg in FIX["valid"]:
-        if msg["type"] not in ("hello", "ready", "error"):
+        if msg["type"] not in ("ready",):
             assert decode(json.dumps(msg)) == msg
     for bad in [
         b"{}",
@@ -41,15 +36,6 @@ def test_decoder():
     ]:
         with pytest.raises(Refused):
             decode(bad)
-
-
-def test_token(monkeypatch):
-    p = Pairing()
-    t = p.issue("localhost", 8765, "unused")["token"]
-    assert not p.consume("x") and p.consume(t) and not p.consume(t)
-    t = p.issue("localhost", 8765, "unused")["token"]
-    monkeypatch.setattr("time.monotonic", lambda: float("inf"))
-    assert not p.consume(t)
 
 
 def test_limits(monkeypatch):
@@ -66,112 +52,82 @@ def test_limits(monkeypatch):
     assert not c.events
 
 
-@pytest.mark.parametrize("interface", [None, "lo"])
-def test_wss(tmp_path, interface):
-    asyncio.run(exercise(tmp_path, interface))
-
-
-async def exercise(root, interface):
-    c = MockController()
-    approve = AsyncMock(return_value=False)
-    r = Receiver(root, c, approve)
-    server = await r.start("127.0.0.1", 0, interface=interface)
-    port = server.sockets[0].getsockname()[1]
-    cert = x509.load_pem_x509_certificate((root / "identity.pem").read_bytes())
-    context = ssl.create_default_context(cadata=cert.public_bytes(Encoding.PEM).decode())
-
-    def client():
-        return connect(
-            f"wss://127.0.0.1:{port}", ssl=context, server_hostname="touchbridge.local", proxy=None
-        )
-
-    async def read(ws, kind):
-        msg = json.loads(await asyncio.wait_for(ws.recv(), 3))
-        assert msg["type"] == kind
-        return msg
-
-    def pairing():
-        token = r.pairing.issue("127.0.0.1", port, r.fingerprint)["token"]
-        return frame("pair", name="Om's Phone", token=token)
-
-    async with server:
-        rejected = pairing()
-        for bad in [
-            frame("click", sequence=1, button="left", nonce="0" * 32),
-            frame("auth", credential="0" * 64),
-            rejected,
-            rejected,
-        ]:
-            async with client() as ws:
-                await read(ws, "hello")
-                await ws.send(bad)
-                assert (await read(ws, "error"))["code"] == "denied"
-        assert not c.events
-        approve.assert_awaited_once_with("Om's Phone")
-        approve.return_value = True
-        async with client() as ws:
-            await read(ws, "hello")
-            await ws.send(pairing())
-            ready = await read(ws, "ready")
-            credential = ready["credential"]
-            assert credential not in (root / "trusted.json").read_text()
-            assert TrustStore(root).identify(credential) == "Om's Phone"
-            async with client() as other:
-                assert (await read(other, "error"))["code"] == "busy"
-            hb = await read(ws, "heartbeat")
-            await ws.send(json.dumps(hb))
-            event = frame("move", sequence=1, nonce=hb["nonce"], dx=4.5, dy=-3)
-            await ws.send(event)
-            await ws.send(event)
-            assert (await read(ws, "error"))["code"] == "invalid"
-        assert list(c.events) == [("move", 4, -3)]
-        async with client() as ws:
-            await read(ws, "hello")
-            await ws.send(frame("auth", credential=credential))
-            ready = await read(ws, "ready")
-            assert "credential" not in ready
-            await ws.send(frame("button_down", button="left", sequence=1, nonce=ready["nonce"]))
-            await read(ws, "heartbeat")
-            assert c.events[-1] == ("button", "left", True)
-            ws.transport.abort()
-        async with asyncio.timeout(2):
-            while r.owner:
-                await asyncio.sleep(0.01)
-        assert c.events[-1] == ("button", "left", False)
-        async with client() as ws:
-            await read(ws, "hello")
-            await ws.send(frame("auth", credential=credential))
-            await read(ws, "ready")
-            await r.revoke(r.trust.key(credential))
-            await ws.wait_closed()
-        assert not TrustStore(root).identify(credential)
-
-
-def test_cross_session_input_and_repeated_heartbeat():
-    c = MockController()
-    old = Session(c)
-    nonce = old.probe()
-    current = Session(c)
-    with pytest.raises(Refused):
-        current.receive({"type": "click", "button": "left", "sequence": 1, "nonce": nonce})
-    heartbeat = {"type": "heartbeat", "nonce": current.probe()}
-    current.receive(heartbeat)
-    with pytest.raises(Refused):
-        current.receive(heartbeat)
-    assert not c.events
-
-
-def test_oldest_valid_input_and_expired_session(monkeypatch):
+def test_replay_and_actions():
     c = MockController()
     session = Session(c)
-    old = session.probe()
-    monkeypatch.setattr("time.monotonic", lambda: session.start + 1.1)
-    session.receive({"type": "heartbeat", "nonce": session.probe()})
-    monkeypatch.setattr("time.monotonic", lambda: session.start + 1.7)
-    with pytest.raises(Refused, match="expired"):
-        session.receive({"type": "click", "nonce": old, "sequence": 1, "button": "left"})
-    assert not c.events
-    session.last_echo = session.start + 8 * 3600
-    monkeypatch.setattr("time.monotonic", lambda: session.last_echo)
-    with pytest.raises(Refused, match="expired"):
-        session.check()
+    nonce = session.probe()
+    for seq, packet in enumerate(
+        [{"type": "zoom", "amount": 1}, {"type": "workspace", "direction": "up"}], 1
+    ):
+        msg = dict(packet, nonce=nonce, sequence=seq)
+        session.receive(msg)
+    with pytest.raises(Refused):
+        session.receive(msg)
+    assert list(c.events) == [("zoom", 1), ("workspace", "up")]
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_lost_during_drag(invalid):
+    async def run():
+        reader = asyncio.StreamReader()
+        c = MockController()
+        writer = Mock(drain=AsyncMock())
+
+        def send(data):
+            nonce = json.loads(data)["nonce"]
+            reader.feed_data(
+                (frame("button_down", sequence=1, nonce=nonce, button="left") + "\n").encode()
+            )
+            if invalid:
+                reader.feed_data(b"invalid\n")
+            reader.feed_eof()
+
+        writer.write.side_effect = send
+        if invalid:
+            with pytest.raises(Refused):
+                await exchange(reader, writer, c)
+        else:
+            await exchange(reader, writer, c)
+        assert list(c.events) == [("button", "left", True), ("button", "left", False)]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_no_input_before_approval(monkeypatch, paired):
+    async def run():
+        approve = AsyncMock(return_value=None)
+        bt = Bluetooth(approve, Mock())
+        bt.properties = AsyncMock(return_value={"Paired": paired, "Alias": "Phone"})
+        sock = Mock()
+        writer = Mock()
+        monkeypatch.setattr(
+            asyncio, "open_connection", AsyncMock(return_value=(asyncio.StreamReader(), writer))
+        )
+        if not paired:
+            with pytest.raises(Refused):
+                await bt.serve("peer", sock)
+            approve.assert_not_called()
+            sock.close.assert_called_once()
+        else:
+            await bt.serve("peer", sock)
+            approve.assert_awaited_once()
+            writer.close.assert_called_once()
+        writer.write.assert_not_called()
+
+    asyncio.run(run())
+
+
+def test_restore_only_our_visibility_changes():
+    async def run():
+        bt = Bluetooth(None, None)
+        bt.properties = AsyncMock(return_value={"Pairable": True, "Discoverable": False})
+        bt.set_flag = AsyncMock()
+        await bt.show()
+        await bt.close()
+        assert [call.args for call in bt.set_flag.await_args_list] == [
+            ("Discoverable", True),
+            ("Discoverable", False),
+        ]
+
+    asyncio.run(run())

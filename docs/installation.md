@@ -1,109 +1,25 @@
-# Install TouchBridge
+# Install TouchBridge 0.2.0
 
-For the 0.1.1 preview, open [GitHub Releases](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.1.1).
-Choose the APK on Android and the .deb on Ubuntu under **Assets**.
-The source archives are for developers. You can skip the developer setup and
-go directly to [Ubuntu](#ubuntu-development-package) or [Android](#android-development-build).
+Get both apps from the [Bluetooth preview](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.2.0). The old 0.1.x apps cannot use this connection. Close the old receiver, including any tray copy, before upgrading. Both devices need Bluetooth Classic.
 
-## Connect across different networks
+## Computer
 
-Use the updated 0.1.1 builds on **both** devices. The older 0.1.0 preview
-only supports local Wi-Fi.
+- **Ubuntu 24.04 on Intel or AMD 64-bit** — Open the downloaded Debian package in App Center or run `sudo apt install ./touchbridge-ubuntu-amd64.deb` from Downloads. Launch TouchBridge as your desktop user. It shows the computer name and requests two minutes of visibility. Select **Show to nearby phones** to try again.
+- **Other Linux desktops** — See the [source setup](development.md). BlueZ, a Bluetooth pairing agent, a graphical polkit agent, Python 3.12, Qt and uinput are needed. The shortcuts target GNOME.
+- **Windows x64** — Extract the entire Windows ZIP and open TouchBridge.exe inside its folder. For first pairing, open Bluetooth settings. Windows may require **Add device → Bluetooth** or pairing in system settings first.
+- **macOS** — Extract the ZIP for your processor and open TouchBridge.app. Allow Bluetooth and Accessibility when asked. Reopen the app after changing permissions. Use system Bluetooth settings for first pairing.
 
-1. Connect the PC and phone to the same trusted Tailscale network.
-   On a PC with [Tailscale for Linux](https://tailscale.com/docs/install/linux)
-   installed, run `sudo tailscale up` and sign in. Connect
-   [Tailscale for Android](https://tailscale.com/docs/install/android)
-   with the same account. Check that both devices appear online.
-2. In TouchBridge on Ubuntu, stop the server if running. Open Settings,
-   select **Tailscale** and save. If missing, check `tailscale ip -4`
-   and reopen Settings after connecting.
-3. Click **Start server** and approve the Ubuntu permission prompt.
-   Check that the receiver shows Tailscale and the PC's 100.x address.
-4. In the phone app, cancel any old connection attempt, tap **Scan QR code**
-   and scan the PC's current pairing code. Approve the phone on Ubuntu.
-   Nearby discovery only works locally. You can also choose **Manual** on
-   Ubuntu and **Enter IP address** on the phone.
+Windows and macOS packages are experimental. They have no trusted publisher signature or notarization and may be blocked by OS protections. Use the source build if needed.
 
-Keep Tailscale connected on both devices. The private network must allow
-the phone to reach the PC's selected TCP port (default 8765). No router
-port forwarding is needed. For local use without Tailscale, select the
-Wi-Fi or Ethernet interface and scan its code instead.
+## Android
 
-## Ubuntu 24.04 developer setup
+1. Open the [APK download](https://github.com/OM0126/TouchBridge/releases/download/preview-0.2.0/touchbridge-android-debug.apk) on Android 7 or later. This is a debug build. Only install downloads you trust.
+2. Open TouchBridge and grant **Nearby devices**. Older Android versions use location permission for discovery and may need Location turned on.
+3. Tap the name displayed by the computer. Confirm matching Bluetooth codes on both devices when prompted. Select **Allow** on the computer for this session.
+4. On Ubuntu, the system may prompt for permission to create input devices. Only approve a prompt you initiated. See [input permissions](security.md).
 
-Use a terminal in the TouchBridge repository as the signed-in desktop user.
-Install missing build prerequisites with Ubuntu's package manager.
+Move one finger to test the pointer. Tap the sliders at the top right to choose a color or disconnect. Closing the computer app stops the receiver. To remove pairing, forget the device in Bluetooth settings on both sides.
 
-```sh
-sudo apt install python3.12-venv python3.12-dev build-essential linux-libc-dev acl pkexec
-./scripts/setup_linux.sh
-./scripts/test_mouse.sh
-```
+## Remove
 
-Setup installs into .venv and runs tests. The last command only records simulated
-events. No hardware permission is needed for either step.
-
-## Check real movement
-
-Place the cursor away from screen edges, release every mouse button and run
-`./scripts/test_mouse.sh --real` in a graphical session. Cancel with Ctrl+C.
-After three seconds the pointer should move a little right and then left.
-There are exactly 12 reports of +2 and 12 of -2. Desktop acceleration and
-screen edges can change the final position. No clicks, typing or scrolling.
-A successful write does not prove the desktop displayed it.
-
-The installed evdev extension opens /dev/uinput read/write. On a stock root-only
-node the script requests Ubuntu authorization for a timed ACL on that one node
-for the current UID. The mouse runs as you. The ACL helper removes its entry
-and mask after ten seconds. Any process under the same UID could create virtual
-devices during that window, including a keyboard. Revocation prevents new opens.
-It does not close existing descriptors. Only use this on a trusted machine.
-The script refuses to modify custom ACLs. It never grants membership in input,
-changes physical event nodes or installs a permanent rule.
-
-If interrupted, verify with `getfacl -cp /dev/uinput`. On a previously stock node
-with only the helper's extra entry, restore with
-`sudo setfacl -x "u:$(id -u),m" /dev/uinput`. Reboot if unsure about open devices.
-Do not run the application with sudo.
-
-## Remove development files
-
-Stop TouchBridge. Delete its private .venv and optional .tooling directories
-from this checkout if no longer needed. These development commands do not install
-a global launcher, user group or startup service. See security.md before removing
-pairing data.
-
-## Ubuntu development package
-
-Download the .deb and SHA256SUMS into the same folder. On Ubuntu 24.04 amd64,
-run these commands there, or open the verified .deb in the graphical installer. The package includes the Python libraries.
-APT resolves system libraries. The app itself works offline after setup.
-
-```sh
-sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./touchbridge-ubuntu-amd64.deb
-```
-
-Launch TouchBridge. Open Settings, choose the Wi-Fi adapter and save. Select
-Start server. The GUI asks Ubuntu to grant just your user permission to open
-/dev/uinput for four seconds. It waits for ACL restoration before listening.
-This is a shorter window than the manual movement test. Select Stop server
-to close the device. Closing the window can keep it running in the tray.
-Disable Open at login before removing the app or use scripts/uninstall_linux.sh.
-To remove the package directly, use `sudo apt remove touchbridge`. Remove
-~/.config/touchbridge only if you intend to forget all phones and the identity.
-
-## Android development build
-
-Use a local test APK only on a phone you control. Production release signing is
-separate. Compare the SHA-256 of the downloaded file with the build checksum
-from a trusted source. A hash from an untrusted mirror alone proves nothing.
-On Android, open the verified file. If prompted, allow Install unknown apps
-for that specific browser or file manager. Install TouchBridge, then turn that
-permission off again. Keep Android's security checks enabled.
-
-Join the same Wi-Fi. Tap Scan QR code and allow camera access while scanning.
-Alternatively choose Enter IP address and use the receiver's Manual button.
-Copy both lines of the certificate fingerprint as one string. Enter the token
-and approve on the computer. Tap the small settings icon to disconnect.
+Uninstall the Android app in Settings. On Ubuntu use `sudo apt remove touchbridge`. On Windows and macOS remove the extracted application. System pairing is separate from uninstalling. See [troubleshooting](troubleshooting.md) for setup problems.

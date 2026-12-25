@@ -1,6 +1,3 @@
-# TouchBridge for Android
+# Android client
 
-Flutter client for the local [TouchBridge receiver](../README.md). See the
-[development guide](../docs/development.md) for SDK setup, signing and tests.
-The scanner is created only when you choose Scan QR code. Manual pairing uses
-the same fingerprint and token. Credentials are kept in Android secure storage.
+Flutter handles the device list, gestures and trackpad preferences. MainActivity handles Bluetooth Classic discovery, bonding and the RFCOMM socket. See [installation](../docs/installation.md) and [build instructions](../docs/development.md).

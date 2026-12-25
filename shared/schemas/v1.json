@@ -10,80 +10,9 @@
       "type": "string",
       "pattern": "^[0-9a-f]{32}$",
       "maxLength": 32
-    },
-    "secret": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$",
-      "maxLength": 64
     }
   },
   "oneOf": [
-    {
-      "type": "object",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "const": 1
-        },
-        "type": {
-          "const": "hello"
-        }
-      },
-      "required": [
-        "version",
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "const": 1
-        },
-        "type": {
-          "const": "pair"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._'()-]*$"
-        },
-        "token": {
-          "$ref": "#/$defs/nonce"
-        }
-      },
-      "required": [
-        "version",
-        "type",
-        "name",
-        "token"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "const": 1
-        },
-        "type": {
-          "const": "auth"
-        },
-        "credential": {
-          "$ref": "#/$defs/secret"
-        }
-      },
-      "required": [
-        "version",
-        "type",
-        "credential"
-      ],
-      "additionalProperties": false
-    },
     {
       "type": "object",
       "properties": {
@@ -96,9 +25,6 @@
         },
         "nonce": {
           "$ref": "#/$defs/nonce"
-        },
-        "credential": {
-          "$ref": "#/$defs/secret"
         }
       },
       "required": [
@@ -143,35 +69,6 @@
       "required": [
         "version",
         "type"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "const": 1
-        },
-        "type": {
-          "const": "error"
-        },
-        "code": {
-          "enum": [
-            "denied",
-            "busy",
-            "invalid",
-            "expired",
-            "unsupported",
-            "rate",
-            "paused"
-          ]
-        }
-      },
-      "required": [
-        "version",
-        "type",
-        "code"
       ],
       "additionalProperties": false
     },
@@ -360,7 +257,10 @@
           "$ref": "#/$defs/nonce"
         },
         "amount": {
-          "$ref": "#/$defs/axis"
+          "enum": [
+            -1,
+            1
+          ]
         }
       },
       "required": [

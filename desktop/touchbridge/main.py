@@ -1,8 +1,6 @@
 import asyncio
-import logging
 import os
 import sys
-from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 from qasync import QEventLoop
@@ -11,23 +9,25 @@ from .gui.main_window import MainWindow
 
 
 async def run() -> None:
-    mock = "--mock" in sys.argv
-    directory = Path.home() / ".config" / ("touchbridge-simulation" if mock else "touchbridge")
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-    window = MainWindow(directory, mock)
+    smoke = "--smoke-test" in sys.argv
+    if smoke and not sys.platform.startswith("linux"):
+        from .network.qt_bluetooth import QtBluetooth  # noqa: F401
+    window = MainWindow(smoke or "--mock" in sys.argv)
     window.show()
     try:
+        if smoke:
+            await window.start()
+            window.close()
+        else:
+            window.schedule(window.start)
         await window.done.wait()
     finally:
-        window.timer.stop()
-        window.tray.hide()
         await window.stop()
 
 
 def main() -> None:
-    if os.geteuid() == 0:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
         raise SystemExit("Run TouchBridge as a desktop user.")
-    logging.basicConfig(level=logging.WARNING)
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     with QEventLoop(app) as loop:

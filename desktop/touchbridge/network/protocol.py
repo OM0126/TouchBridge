@@ -16,8 +16,6 @@ INPUTS = {
     "workspace": {"direction"},
 }
 CONTROL = {
-    "auth": {"credential"},
-    "pair": {"name", "token"},
     "disconnect": set(),
     "heartbeat": {"nonce"},
 }
@@ -62,12 +60,9 @@ def decode(data: str | bytes) -> dict:
         for field in ("dx", "dy", "amount"):
             if field in msg:
                 checked_axis(msg[field])
-        for field in ("nonce", "token", "credential"):
-            if field in msg and not re.fullmatch(
-                r"[0-9a-f]{64}" if field == "credential" else r"[0-9a-f]{32}", msg[field]
-            ):
-                raise Refused()
-        if "name" in msg and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()'-]{0,47}", msg["name"]):
+        if "nonce" in msg and not re.fullmatch(r"[0-9a-f]{32}", msg["nonce"]):
+            raise Refused()
+        if kind == "zoom" and msg["amount"] not in (-1, 1):
             raise Refused()
         if "button" in msg and msg["button"] not in (
             ("left", "right") if kind == "click" else ("left",)

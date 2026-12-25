@@ -4,16 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "touchbridge"
-version = "0.1.1.dev1"
+version = "0.2.0.dev1"
 description = "Local wireless trackpad receiver"
 requires-python = ">=3.12"
 dependencies = [
+  "dbus-next==0.2.3; sys_platform == 'linux'",
   "evdev>=1.9,<2; sys_platform == 'linux'",
-  "websockets>=15,<17",
-  "cryptography>=44",
-  "ifaddr>=0.2,<1",
-  "zeroconf>=0.146,<1",
-  "qrcode[pil]>=8,<9",
+  "pynput>=1.8,<2; sys_platform == 'darwin' or sys_platform == 'win32'",
+  "PySide6-Addons>=6.8,<7; sys_platform == 'darwin' or sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

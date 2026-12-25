@@ -89,21 +89,6 @@ void main() {
     g.up(2, 60);
     expect(events.single['type'], 'move');
   });
-  test('backoff and pairing restrictions', () {
-    expect([0, 1, 2, 5, 20].map((n) => backoff(n).inSeconds), [
-      1,
-      2,
-      4,
-      32,
-      32,
-    ]);
-    expect(localAddress('example.com'), false);
-    expect(localAddress('8.8.8.8'), false);
-    expect(() => Target.parse('{}'), throwsFormatException);
-    final t = Target('192.168.1.2', 8765, 'a' * 64, 'b' * 64, paired: true);
-    expect(Target.parse(t.save(), saved: true).secret, t.secret);
-    expect(() => Target.parse(t.save()), throwsFormatException);
-  });
   test('shared v1 fixtures', () {
     final fixtures = jsonDecode(
       File('../shared/fixtures/v1.json').readAsStringSync(),
@@ -111,7 +96,7 @@ void main() {
     final messages = fixtures['valid'] as List;
     final byType = {for (final m in messages) m['type']: m};
     expect(hex(byType['ready']['nonce'], 32), true);
-    expect(hex(byType['auth']['credential'], 64), true);
+    expect(hex(byType['heartbeat']['nonce'], 32), true);
     expect(byType['move']['sequence'], 1);
   });
 
@@ -142,5 +127,30 @@ void main() {
     down(2, 170);
     g.move(2, const Offset(60, 0), 175);
     expect(events.single['dx'], greaterThan(20));
+  });
+
+  test('pinch sends one step and no stray click', () {
+    g = GestureEngine(events.add, pinch: true);
+    down(1, 0);
+    down(2, 10);
+    g.move(1, const Offset(0, 0), 20);
+    g.move(2, const Offset(60, 0), 21);
+    g.up(2, 30);
+    g.up(1, 40);
+    expect(events.single, {'type': 'zoom', 'amount': 1});
+  });
+  test('three finger swipe requires coordinated travel and fires once', () {
+    down(1, 0);
+    down(2, 5);
+    down(3, 9);
+    for (final dy in [-60.0, -130.0]) {
+      for (int i = 1; i <= 3; i++) {
+        g.move(i, Offset(i * 20, dy), 50 + i);
+      }
+    }
+    g.up(1, 80);
+    g.up(2, 90);
+    g.up(3, 100);
+    expect(events.single, {'type': 'workspace', 'direction': 'up'});
   });
 }

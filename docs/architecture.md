@@ -1,17 +1,11 @@
-# How a finger moves the cursor
+# How TouchBridge works
 
-1. Android tracks pointer IDs. Moving from (100,100) to (105,103) means (+5,+3).
-   A second finger changes the gesture, so reset the reference point.
-2. The phone can combine adjacent moves within one frame. A button transition
-   must flush movement first. Send ordered JSON over one pinned TLS WebSocket.
-3. The receiver owns one authenticated session. Check the message shape, sequence,
-   time and rate before passing an allowlisted action to the input controller.
-4. The Linux controller carries fractional counts forward, writes whole counts
-   to a virtual relative mouse and marks each report complete. The desktop decides
-   how many screen pixels to move. A mock can capture reports without a device.
-5. Release held buttons and clear fractional state when a session ends.
+Android discovers nearby computers and lists paired computers. The native Android activity handles permissions, pairing, and a Bluetooth Classic serial socket. Flutter talks to it over a platform channel. A reader and writer run away from the main UI thread. There is no IP listener or external service.
 
-The desktop is the server. Discovery only helps find it. Local Wi-Fi carries
-all pairing and input traffic. No website, account or internet service belongs
-in that path. Platform-specific code stays behind the controller interface.
-See PROGRESS.md for what has actually been tested.
+Flutter receives raw touch coordinates. The gesture engine measures how far the center of the fingers moves and how much their separation changes. This distinguishes scrolling from pinching. The bridge combines small relative movements and sends them before button transitions.
+
+The desktop window and Bluetooth tasks share one Qt event loop via qasync. On Linux, BlueZ passes an open socket through D-Bus. On Windows and macOS, Qt Bluetooth supplies it. The desktop checks pairing and asks for approval. Only then does it open the local input controller.
+
+The shared decoder checks the frame size, exact fields, sequence, recent challenge and rate. Linux writes relative events to virtual devices via uinput. Windows and macOS use pynput. A broken stream releases held buttons, and a new connection starts with a fresh controller.
+
+See [connection details](networking.md), [gestures](gestures.md) and [hardware checks](device-checklist.md).

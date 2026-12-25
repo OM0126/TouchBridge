@@ -25,13 +25,13 @@ trap '/usr/bin/setfacl -x "u:$PKEXEC_UID,m" "$node"' EXIT
 def open_mouse() -> LinuxController:
     node = Path("/dev/uinput")
     if not node.is_char_device() or os.access(node, os.R_OK | os.W_OK):
-        return LinuxController()
+        return LinuxController(gestures=True)
     with subprocess.Popen(["/usr/bin/pkexec", "/bin/sh", "-ec", _GRANT]) as grant:
         while grant.poll() is None and not os.access(node, os.R_OK | os.W_OK):
             time.sleep(0.05)
         if grant.poll() is not None:
             raise PermissionError("Mouse access declined or custom ACL. See installation guide.")
-        device = LinuxController()
+        device = LinuxController(gestures=True)
         if grant.wait() != 0 or os.access(node, os.R_OK | os.W_OK):
             device.close()
             raise PermissionError("Check /dev/uinput permissions. Could not confirm ACL removal.")

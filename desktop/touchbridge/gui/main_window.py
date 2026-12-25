@@ -1,371 +1,259 @@
+"""One receiver, one phone and an explicit choice for each connection."""
+
 import asyncio
-import json
-import logging
-import socket
-import time
-from contextlib import AsyncExitStack
-from io import BytesIO
+import sys
 from pathlib import Path
 
-import qrcode
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QIcon, QPixmap
-from PySide6.QtWidgets import (
-    QComboBox,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
-from qasync import asyncSlot
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..controllers.base_controller import InputController
 from ..controllers.mock_controller import MockController
-from ..network.discovery import advertise
-from ..network.server import Receiver
-from ..security.authentication import TrustStore
-from ..services.permissions import open_mouse
-from .settings_window import TAILSCALE, SettingsWindow, interfaces, selected_host
-from .system_tray import SystemTray
 
-log = logging.getLogger("touchbridge")
+LINUX = sys.platform.startswith("linux")
 
 
-async def dialog_result(dialog: QWidget) -> int:
-    result = asyncio.get_running_loop().create_future()
-    dialog.finished.connect(lambda n: None if result.done() else result.set_result(n))
-    dialog.open()
-    try:
-        return await result
-    finally:
-        dialog.close()
+async def bluetooth_permission() -> None:
+    if sys.platform != "darwin":
+        return
+    from PySide6.QtCore import QBluetoothPermission
+
+    app = QApplication.instance()
+    permission = QBluetoothPermission()
+    if app.checkPermission(permission) == Qt.PermissionStatus.Undetermined:
+        requested = asyncio.Event()
+        app.requestPermission(permission, app, lambda *_: requested.set())
+        await requested.wait()
+    if app.checkPermission(permission) != Qt.PermissionStatus.Granted:
+        raise PermissionError
 
 
 class MainWindow(QWidget):
-    def __init__(self, directory: Path, mock: bool = False) -> None:
+    def __init__(self, mock: bool = False):
         super().__init__()
-        self.directory = directory
         self.mock = mock
-        self.prefs = QSettings(str(directory / "settings.ini"), QSettings.Format.IniFormat)
-        self.receiver: Receiver | None = None
-        self.stack = AsyncExitStack()
         self.done = asyncio.Event()
-        self.deadline = 0.0
-        self.last_device = None
-        self.discovery_failed = False
-        self.setWindowTitle("TouchBridge" + (" · simulation" if mock else ""))
-        self.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.svg"))))
-        self.setMinimumWidth(390)
+        self.receiver = self.controller = self.decision = self.operation = None
+        self.name = "TouchBridge"
+        self.error = ""
+        self.block_until = 0.0
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(lambda: self.schedule(self.hide_radio))
+        self.setWindowTitle("TouchBridge")
+        icon = QIcon(str(Path(__file__).with_name("icon.svg")))
+        self.setWindowIcon(icon)
+        self.resize(410, 368)
+        self.setMinimumWidth(340)
         self.setStyleSheet("""
-          QWidget {background:#16191c;color:#edf2ef;font-size:14px}
-          QPushButton,QComboBox,QSpinBox {background:#2c3236;border:1px solid #42484c;border-radius:9px;padding:9px}
-          QPushButton:hover {background:#3a4345}
-          QPushButton:disabled {color:#849191}
-          QPushButton#primary {background:#9ce6cf;color:#14241f;font-weight:600}
-          QLabel#title {font-size:23px;font-weight:600}
-        """)
+            QWidget {background:#f7f7f5; color:#202020; font-size:15px;}
+            QLabel#heading {font-size:26px; font-weight:600;}
+            QLabel#detail {color:#595954;}
+            QPushButton {background:#202020; color:white; border-radius:14px;
+                         padding:13px 17px; font-weight:600;}
+            QPushButton:hover {background:#404040;}
+            QPushButton#secondary {background:#e8e8e4; color:#202020;}
+            QPushButton#secondary:hover {background:#deded9;}
+            QPushButton:focus {border:2px solid #7085c9; padding:11px 15px;}
+            """)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 20)
-        layout.setSpacing(12)
-
-        def row(*widgets: QWidget) -> None:
-            bar = QHBoxLayout()
-            for w in widgets:
-                bar.addWidget(w)
-            layout.addLayout(bar)
-
-        def button(title, callback):
-            b = QPushButton(title)
-            b.clicked.connect(callback)
-            return b
-
+        layout.setContentsMargins(32, 30, 32, 30)
+        layout.setSpacing(14)
         logo = QLabel()
-        logo.setPixmap(self.windowIcon().pixmap(38, 38))
-        logo.setFixedWidth(44)
-        title = QLabel("TouchBridge")
-        title.setObjectName("title")
-        self.settings_button = button("Settings", self.settings)
-        row(logo, title, self.settings_button)
-        self.address = QLabel()
-        self.address.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.address)
-        self.status = QLabel("Server stopped")
-        self.status.setWordWrap(True)
-        layout.addWidget(self.status)
-        self.qr = QLabel("Start the server to pair your phone")
-        self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr.setMinimumHeight(185)
-        self.qr.setStyleSheet("background:#202429; border-radius:12px; color:#b8c6c6;padding:12px")
-        self.show_instructions()
-        layout.addWidget(self.qr)
-        self.manual = QLabel()
-        self.manual.setTextFormat(Qt.TextFormat.PlainText)
-        self.manual.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.manual.hide()
-        layout.addWidget(self.manual)
-        self.start = button("Start server", self.toggle)
-        self.start.setObjectName("primary")
-        self.code = button("New code", self.new_code)
-        self.code.setEnabled(False)
-        self.manual_button = button("Manual", self.manual_toggle)
-        row(self.start, self.code, self.manual_button)
-        self.pause = button("Pause input", self.pause_input)
-        self.drop = button("Disconnect", self.disconnect)
-        row(self.pause, self.drop)
-        layout.addWidget(QLabel("Trusted phones"))
-        self.devices = QComboBox()
-        self.remove = button("Remove", self.revoke)
-        self.devices.setPlaceholderText("No paired phones")
-        row(self.devices, self.remove)
-        self.tray = SystemTray(self, self.reveal, self.disconnect, self.pause_input, self.done.set)
-        self.timer = QTimer(self, interval=400)
-        self.timer.timeout.connect(self.refresh)
-        self.timer.start()
-        self.network_timer = QTimer(self, interval=3000)
-        self.network_timer.timeout.connect(self.check_network)
-        if not mock:
-            self.network_timer.start()
-        self.configure()
-        self.reload_devices()
-        self.refresh()
+        logo.setPixmap(icon.pixmap(68, 68))
+        self.heading, self.detail = QLabel(), QLabel()
+        self.heading.setObjectName("heading")
+        self.detail.setObjectName("detail")
+        layout.addStretch()
+        for label in (logo, self.heading, self.detail):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        layout.addStretch()
+        row = QHBoxLayout()
+        self.reject, self.button = QPushButton("Decline"), QPushButton()
+        self.reject.setObjectName("secondary")
+        self.reject.clicked.connect(lambda: self.decide(False))
+        self.button.clicked.connect(lambda: self.action())
+        row.addWidget(self.reject, 1)
+        row.addWidget(self.button, 1)
+        layout.addLayout(row)
+        self.display("TouchBridge", "Starting Bluetooth…")
 
-    def show_instructions(self) -> None:
-        self.qr.setText(
-            "1   In Settings, choose Wi-Fi for local use\n"
-            "     or Tailscale for different networks\n\n"
-            "2   Start the server\n\n3   Scan the code in TouchBridge"
-        )
+    def display(self, title: str, detail: str, button: str = "", action=None) -> None:
+        self.heading.setText(title)
+        self.detail.setText(detail)
+        self.button.setText(button)
+        self.button.setVisible(bool(button))
+        self.action = action
+        self.reject.setVisible(self.decision is not None)
 
-    def select_address(self, available: dict[str, str]) -> None:
-        self.host = "127.0.0.1" if self.mock else selected_host(self.prefs, available)
-        self.adapter = available.get(self.host, "")
-        route = "Tailscale  ·  " if self.adapter == TAILSCALE else ""
-        self.address.setText(
-            f"{socket.gethostname()}   ·   {route}{self.host or 'Select interface'}   ·   {self.port}"
-        )
+    def schedule(self, fn) -> None:
+        if not self.operation or self.operation.done():
+            self.operation = asyncio.create_task(fn())
 
-    def configure(self) -> None:
-        self.port = self.prefs.value("port", 8765, int)
-        if not self.receiver:
-            self.select_address(interfaces())
-        log.setLevel(
-            logging.INFO if self.prefs.value("diagnostics", False, bool) else logging.WARNING
-        )
+    async def start(self) -> None:
+        self.display("TouchBridge", "Starting Bluetooth…")
+        if self.mock:
+            self.name = "Demo computer"
+            self.idle()
+            return
+        try:
+            await bluetooth_permission()
+            if LINUX:
+                from ..network.bluetooth import Bluetooth
+            else:
+                from ..network.qt_bluetooth import QtBluetooth as Bluetooth
+            self.receiver = Bluetooth(self.connected, self.ended)
+            self.name = await self.receiver.start() or "This computer"
+        except (OSError, PermissionError, TimeoutError):
+            if self.receiver:
+                await self.receiver.close()
+                self.receiver = None
+            self.display(
+                "Bluetooth unavailable",
+                "Turn on Bluetooth and allow TouchBridge to use it.",
+                "Try again",
+                lambda: self.schedule(self.start),
+            )
+            return
+        if LINUX:
+            await self.show_radio()
+        else:
+            self.idle()
+
+    def idle(self, message: str = "") -> None:
+        if self.done.is_set() or self.decision is not None or self.controller:
+            return
+        if LINUX:
+            hint = "Open TouchBridge on your phone and tap this computer."
+            if self.timer.isActive():
+                self.display(self.name, message or hint + " Visible for up to two minutes.")
+            else:
+                self.display(
+                    self.name,
+                    message or hint,
+                    "Show to nearby phones",
+                    lambda: self.schedule(self.show_radio),
+                )
+        else:
+            url = (
+                "ms-settings:bluetooth"
+                if sys.platform == "win32"
+                else "x-apple.systempreferences:com.apple.BluetoothSettings"
+            )
+            self.display(
+                self.name,
+                message
+                or "Tap this computer on your phone. For first pairing, open Bluetooth settings.",
+                "Bluetooth settings",
+                lambda: QDesktopServices.openUrl(QUrl(url)),
+            )
+
+    async def show_radio(self) -> None:
+        try:
+            if self.receiver:
+                await self.receiver.show()
+        except (OSError, TimeoutError):
+            self.idle("Check Bluetooth settings to make this computer visible.")
+            return
+        if self.decision is None and not self.controller:
+            self.timer.start(120000)
+            self.idle()
+
+    async def hide_radio(self) -> None:
         if self.receiver:
-            self.receiver.auto = self.prefs.value("auto", True, bool)
+            await self.receiver.hide()
+        self.idle()
 
-    def reload_devices(self) -> None:
-        self.devices.clear()
-        for key, name in TrustStore(self.directory).devices.items():
-            self.devices.addItem(f"{name} · {key[:6]}", key)
-        self.remove.setEnabled(self.devices.count() > 0)
-        if self.devices.count():
-            self.devices.setCurrentIndex(0)
+    def decide(self, allow: bool) -> None:
+        if self.decision and not self.decision.done():
+            self.decision.set_result(allow)
 
-    def reveal(self) -> None:
+    async def open_input(self) -> InputController:
+        if self.mock:
+            return MockController()
+        if not LINUX:
+            from ..controllers.native_controller import NativeController
+
+            return NativeController()
+        from ..services.permissions import open_mouse
+
+        # A cancelled request must never leak a device from a late polkit reply.
+        pending = asyncio.create_task(asyncio.to_thread(open_mouse))
+        try:
+            return await asyncio.shield(pending)
+        except asyncio.CancelledError:
+
+            def discard(task):
+                if not task.cancelled() and not task.exception():
+                    task.result().close()
+
+            pending.add_done_callback(discard)
+            raise
+
+    async def connected(self, name: str, peer: str) -> InputController | None:
+        self.timer.stop()
+        loop = asyncio.get_running_loop()
+        if self.done.is_set() or loop.time() < self.block_until:
+            return None
+        self.decision = loop.create_future()
+        self.display(
+            name[:48],
+            "Allow this phone to control your pointer and use trackpad gestures?",
+            "Allow",
+            lambda: self.decide(True),
+        )
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        self.reject.setFocus()
+        try:
+            if not await asyncio.wait_for(self.decision, 45):
+                return None
+        except TimeoutError:
+            return None
+        finally:
+            self.decision = None
+        self.display(name[:48], "Waiting for input permission…")
+        try:
+            self.controller = await self.open_input()
+        except (OSError, ImportError, RuntimeError):
+            self.error = (
+                "Allow TouchBridge in Accessibility settings, then reconnect."
+                if sys.platform == "darwin"
+                else "Check input permissions and reconnect from your phone."
+            )
+            return None
+        self.display(name[:48], "Connected by Bluetooth", "Disconnect", self.disconnect)
+        return self.controller
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        event.ignore()
-        if self.tray.isVisible() and self.prefs.value("tray", True, bool):
-            self.hide()
-            self.clear_code()
-        else:
-            self.done.set()
+    def disconnect(self) -> None:
+        self.block_until = asyncio.get_running_loop().time() + 12
+        self.receiver.drop()
 
-    @asyncSlot()
-    async def settings(self) -> None:
-        dialog = SettingsWindow(self, self.prefs, self.receiver is not None)
-        if await dialog_result(dialog):
-            try:
-                dialog.save()
-                self.configure()
-            except OSError:
-                self.status.setText("Could not update login settings.")
+    def ended(self) -> None:
+        if self.controller:
+            self.controller.close()
+            self.controller = None
+        self.idle(self.error)
+        self.error = ""
 
-    async def approve(self, name: str) -> bool:
-        self.reveal()
-        self.clear_code()
-        dialog = QMessageBox(self)
-        dialog.setWindowTitle("Pair phone")
-        dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText(f"{name} wants to connect to this computer.")
-        allow = dialog.addButton("Allow", QMessageBox.ButtonRole.AcceptRole)
-        reject = dialog.addButton("Reject", QMessageBox.ButtonRole.RejectRole)
-        dialog.setDefaultButton(reject)
-        await dialog_result(dialog)
-        return dialog.clickedButton() == allow
-
-    def clear_code(self) -> None:
-        self.deadline = 0
-        self.qr.setText("Choose New code to pair a phone")
-        self.manual_button.setEnabled(False)
-        self.manual.clear()
-        self.manual.hide()
-        if self.receiver:
-            self.receiver.pairing.cancel()
-
-    def new_code(self) -> None:
-        r = self.receiver
-        if not r or r.paused or r.owner:
-            return
-        payload = r.pairing.issue(self.host, self.port, r.fingerprint)
-        stream = BytesIO()
-        qrcode.make(json.dumps(payload, separators=(",", ":")), border=4, box_size=4).save(
-            stream, format="PNG"
-        )
-        image = QPixmap()
-        image.loadFromData(stream.getvalue())
-        self.qr.setPixmap(image)
-        self.manual_button.setEnabled(True)
-        self.deadline = time.monotonic() + 120
-        self.manual.setText(
-            "Fingerprint\n"
-            + r.fingerprint[:32]
-            + "\n"
-            + r.fingerprint[32:]
-            + "\nToken\n"
-            + payload["token"]
-        )
-
-    def manual_toggle(self) -> None:
-        if self.deadline:
-            self.manual.setVisible(not self.manual.isVisible())
-
-    @asyncSlot()
-    async def check_network(self) -> None:
-        if not self.start.isEnabled():
-            return
-        available = interfaces()
-        if not self.receiver:
-            self.select_address(available)
-        elif available.get(self.host) != self.adapter:
-            self.start.setEnabled(False)
-            try:
-                await self.stop()
-                self.select_address(available)
-                self.status.setText("Network changed. Check Settings and start the server again.")
-            finally:
-                self.start.setEnabled(True)
-
-    def refresh(self) -> None:
-        r = self.receiver
-        self.manual_button.setEnabled(bool(self.deadline))
-        self.pause.setEnabled(bool(r))
-        self.drop.setEnabled(bool(r and r.session))
-        self.code.setEnabled(bool(r and not r.paused and not r.owner))
-        if not r:
-            return
-        if self.deadline and time.monotonic() >= self.deadline:
-            self.clear_code()
-        if r.device != self.last_device:
-            self.last_device = r.device
-            self.reload_devices()
-            if not r.device:
-                self.clear_code()
-            if r.device:
-                self.clear_code()
-                self.qr.setText("Trackpad active\n\nPause to suspend input")
-                self.tray.showMessage("TouchBridge", f"{r.device} connected")
-        status = "Paused" if r.paused else "Listening"
-        if r.session:
-            status = f"Connected · {r.device}"
-            if r.session.rtt_ms is not None:
-                status += f" · {r.session.rtt_ms:.1f} ms RTT"
-        elif self.deadline:
-            status += f" · Code expires in {int(self.deadline - time.monotonic()) + 1}s"
-        if self.adapter == TAILSCALE and not r.session and not r.paused:
-            status += " · Use QR or Manual with Tailscale connected on your phone."
-        elif self.discovery_failed:
-            status += " · Discovery unavailable. Use the code."
-        self.status.setText(status)
-        self.tray.setToolTip("TouchBridge · " + status)
-
-    @asyncSlot()
-    async def disconnect(self) -> None:
-        if self.receiver:
-            await self.receiver.disconnect()
-
-    @asyncSlot()
-    async def pause_input(self) -> None:
-        r = self.receiver
-        if r:
-            r.paused = not r.paused
-            label = "Resume input" if r.paused else "Pause input"
-            self.pause.setText(label)
-            self.tray.pause.setText(label)
-            if r.paused:
-                self.clear_code()
-                await r.disconnect()
-
-    @asyncSlot()
-    async def revoke(self) -> None:
-        key = self.devices.currentData()
-        if key:
-            if self.receiver:
-                await self.receiver.revoke(key)
-            else:
-                TrustStore(self.directory).revoke(key)
-            self.reload_devices()
+    def closeEvent(self, event) -> None:
+        self.done.set()
+        event.accept()
 
     async def stop(self) -> None:
-        self.clear_code()
-        if self.receiver:
-            self.receiver.paused = True
-            await self.receiver.disconnect()
-        await self.stack.aclose()
-        self.receiver = None
-        self.last_device = None
-        self.show_instructions()
-        self.status.setText("Server stopped")
-        self.tray.setToolTip("TouchBridge · stopped")
-        self.start.setText("Start server")
-        self.pause.setText("Pause input")
-        self.tray.pause.setText("Pause input")
-        self.refresh()
-        log.info("Receiver stopped")
-
-    @asyncSlot()
-    async def toggle(self) -> None:
-        self.start.setEnabled(False)
-        self.settings_button.setEnabled(False)
+        self.done.set()
+        self.timer.stop()
+        self.decide(False)
+        if self.operation and not self.operation.done():
+            self.operation.cancel()
+            await asyncio.gather(self.operation, return_exceptions=True)
         try:
             if self.receiver:
-                await self.stop()
-                return
-            self.select_address(interfaces())
-            if not self.host:
-                raise ValueError("Choose an active LAN or Tailscale adapter in Settings.")
-            self.status.setText("Starting… Authorize temporary mouse access if prompted.")
-            controller = MockController() if self.mock else await asyncio.to_thread(open_mouse)
-            self.stack.enter_context(controller)
-            if not self.mock and interfaces().get(self.host) != self.adapter:
-                raise ValueError("Network changed during startup. Check Settings and retry.")
-            r = Receiver(self.directory, controller, self.approve)
-            host = "127.0.0.1" if self.mock else self.host
-            tunnel = TAILSCALE if self.adapter == TAILSCALE else None
-            listener = await self.stack.enter_async_context(
-                await r.start(host, self.port, interface=tunnel)
-            )
-            self.port = listener.sockets[0].getsockname()[1]
-            self.discovery_failed = False
-            if not self.mock and self.adapter != TAILSCALE:
-                try:
-                    await self.stack.enter_async_context(advertise(host, self.port))
-                except OSError:
-                    self.discovery_failed = True
-            self.receiver = r
-            r.auto = self.prefs.value("auto", True, bool)
-            self.start.setText("Stop server")
-            self.new_code()
-            self.refresh()
-            log.info("Receiver started")
-        except (OSError, ValueError, RuntimeError) as exc:
-            await self.stop()
-            self.status.setText(str(exc))
+                await self.receiver.close()
         finally:
-            self.start.setEnabled(True)
-            self.settings_button.setEnabled(True)
+            self.ended()

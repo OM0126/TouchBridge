@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -12,7 +10,6 @@ import 'core/network/bridge.dart';
 import 'providers/preferences.dart';
 import 'screens/connection_screen.dart';
 import 'screens/settings_screen.dart';
-import 'screens/splash_screen.dart';
 import 'screens/trackpad_screen.dart';
 
 Future<void> main() async {
@@ -26,28 +23,45 @@ Future<void> main() async {
   );
 }
 
-class TouchBridge extends ConsumerWidget {
+class TouchBridge extends StatelessWidget {
   const TouchBridge({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ThemeData theme(Brightness b) => ThemeData(
-      brightness: b,
-      colorSchemeSeed: const Color(0xff69dabb),
-      scaffoldBackgroundColor: b == Brightness.dark
-          ? const Color(0xff141517)
-          : null,
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 56)),
-      ),
-    );
+  Widget build(BuildContext context) {
+    ThemeData theme(Brightness brightness) {
+      final dark = brightness == Brightness.dark;
+      final ink = dark ? const Color(0xfff4f4f2) : const Color(0xff202020);
+      final paper = dark ? const Color(0xff191919) : const Color(0xfff7f7f5);
+      return ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: ink,
+          brightness: brightness,
+          dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+          surface: paper,
+          primary: ink,
+          onPrimary: paper,
+        ),
+        scaffoldBackgroundColor: paper,
+        appBarTheme: AppBarTheme(
+          backgroundColor: paper,
+          surfaceTintColor: Colors.transparent,
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(54),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
+      );
+    }
+
     return MaterialApp(
       title: 'TouchBridge',
       debugShowCheckedModeBanner: false,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
-      themeMode: ThemeMode.values.byName(
-        ref.watch(preferences)['theme'] as String,
-      ),
       home: const Home(),
     );
   }
@@ -60,209 +74,200 @@ class Home extends ConsumerStatefulWidget {
 }
 
 class _Home extends ConsumerState<Home> with WidgetsBindingObserver {
-  final vault = const FlutterSecureStorage();
-  List<Target> saved = [];
+  static const bluetooth = MethodChannel('touchbridge/bluetooth');
+  final computers = <String, String>{};
+  String state = 'scanning';
+  String? target;
   Bridge? link;
+  Timer? watchdog;
+  bool foreground = true, auto = true;
   Timer? retry;
-  bool splash = true, busy = false, active = false, background = false;
-  String status = 'Start the server on your PC, then scan its pairing code.';
-  String phone = 'Android phone';
-  int failures = 0;
-  bool resumeSession = false;
+  int attempts = 0;
+  bool sheetOpen = false;
+  int scanId = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _load();
+    bluetooth.setMethodCallHandler(_event);
+    _scan();
   }
 
-  Future<void> _load() async {
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    try {
-      final model = (await DeviceInfoPlugin().androidInfo).model
-          .replaceAll(RegExp("[^A-Za-z0-9 ._()'-]"), '')
-          .trim();
-      if (RegExp('^[a-zA-Z0-9]').hasMatch(model)) {
-        phone = model.substring(0, model.length.clamp(1, 48));
-      }
-    } catch (_) {}
-    try {
-      saved =
-          (await vault.read(key: 'devices'))
-              ?.split('\n')
-              .where((s) => s.isNotEmpty)
-              .map((s) => Target.parse(s, saved: true))
-              .toList() ??
-          [];
-    } catch (_) {
-      status = 'Secure storage unavailable. Check Android security settings.';
-    }
-    if (!mounted) return;
-    setState(() => splash = false);
-    _resume();
-  }
-
-  void _resume() {
-    if (!background &&
-        saved.isNotEmpty &&
-        ref.read(preferences)['auto'] == true &&
-        link == null) {
-      _connect(saved.first);
-    }
-  }
-
-  Future<void> _save() async {
-    try {
-      await vault.write(
-        key: 'devices',
-        value: saved.map((s) => s.save()).join('\n'),
-      );
-    } catch (_) {
-      if (mounted) {
-        _stop('Secure storage failed. Revoke this phone on the desktop.');
-      }
-    }
-  }
-
-  void _forget(Target t) {
-    saved.removeWhere((v) => t.fingerprint == v.fingerprint);
-    _stop('Computer forgotten on this phone.');
-    _save();
-  }
-
-  void _stop([String text = 'Disconnected.']) {
+  Future<void> _scan() async {
     retry?.cancel();
-    retry = null;
+    final id = ++scanId;
+    setState(() {
+      computers.clear();
+      state = 'scanning';
+    });
+    try {
+      final result = await bluetooth.invokeMethod<String>('scan');
+      if (mounted && id == scanId && target == null) {
+        setState(() => state = result ?? 'idle');
+      }
+    } on PlatformException {
+      if (mounted && id == scanId) setState(() => state = 'off');
+    }
+  }
+
+  Future<void> _event(MethodCall call) async {
+    if (!mounted) return;
+    switch (call.method) {
+      case 'device':
+        final item = call.arguments as Map;
+        final id = item['id'] as String;
+        if (target != null || !foreground) return;
+        setState(() => computers[id] = item['name'] as String);
+        if (auto &&
+            ref.read(preferences)['auto'] == true &&
+            foreground &&
+            target == null &&
+            item['paired'] == true &&
+            ref.read(storage).getString('lastComputer') == id) {
+          _connect(id);
+        }
+      case 'connected':
+        if (target != null) setState(() => state = 'allow');
+      case 'frame':
+        final bridge = link;
+        if (bridge == null) return;
+        final first = !bridge.connected;
+        try {
+          bridge.receive(call.arguments as String);
+        } on FormatException {
+          _stop('failed');
+          return;
+        }
+        _timeout(3);
+        if (first) {
+          attempts = 0;
+          if (!foreground) {
+            _stop();
+            return;
+          }
+          unawaited(ref.read(storage).setString('lastComputer', target!));
+          unawaited(
+            WakelockPlus.toggle(enable: ref.read(preferences)['awake'] == true),
+          );
+          setState(() => state = 'active');
+        }
+      case 'closed':
+        if (target == null) return;
+        final reconnect = state == 'active' || attempts > 0;
+        _stop('failed');
+        if (reconnect &&
+            foreground &&
+            attempts < 3 &&
+            ref.read(preferences)['auto'] == true) {
+          retry = Timer(Duration(seconds: 1 << attempts++), () {
+            if (!mounted || !foreground || target != null) return;
+            auto = true;
+            _scan();
+          });
+        }
+      case 'off':
+        _stop('off');
+      case 'finished':
+        if (state == 'scanning') setState(() => state = 'idle');
+    }
+  }
+
+  void _timeout(int seconds) {
+    watchdog?.cancel();
+    watchdog = Timer(Duration(seconds: seconds), () => _stop('failed'));
+  }
+
+  Future<void> _connect(String id) async {
+    retry?.cancel();
+    auto = false;
+    scanId++;
+    setState(() {
+      state = 'connecting';
+      target = id;
+    });
+    final bridge = link = Bridge(
+      write: (raw) => bluetooth.invokeMethod<void>('write', raw),
+      lost: () => _stop('failed'),
+    );
+    _timeout(90);
+    try {
+      await bluetooth.invokeMethod<void>('connect', id);
+    } on PlatformException {
+      if (link == bridge) _stop('failed');
+    }
+  }
+
+  void _stop([String next = 'idle']) {
+    retry?.cancel();
+    if (sheetOpen && Navigator.canPop(context)) {
+      sheetOpen = false;
+      Navigator.pop(context);
+    }
+    scanId++;
+    watchdog?.cancel();
     link?.close();
     link = null;
-    WakelockPlus.disable();
+    auto = false;
+    unawaited(bluetooth.invokeMethod<void>('close'));
+    unawaited(WakelockPlus.disable());
     setState(() {
-      busy = active = false;
-      status = text;
+      target = null;
+      state = next;
     });
-  }
-
-  Future<void> _connect(Target target) async {
-    if (background || !mounted) return;
-    final bridge = Bridge();
-    retry?.cancel();
-    retry = null;
-    link?.close();
-    link = bridge;
-    setState(() {
-      busy = true;
-      active = false;
-      status = 'Connecting to ${target.host}…';
-    });
-    String reason = 'Connection lost. Check Wi-Fi and the desktop server.';
-    var again = true;
-    try {
-      await bridge.run(
-        target,
-        phone,
-        (paired) {
-          if (!mounted || bridge != link) return;
-          target = paired;
-          failures = 0;
-          saved = [
-            paired,
-            ...saved.where((e) => e.fingerprint != paired.fingerprint),
-          ];
-          _save();
-          WakelockPlus.toggle(enable: ref.read(preferences)['awake'] == true);
-          setState(() {
-            active = true;
-            busy = false;
-          });
-        },
-        awaitingApproval: () {
-          if (mounted && bridge == link) {
-            setState(() => status = 'Approve this phone on the desktop.');
-          }
-        },
-      );
-    } on HandshakeException {
-      reason = 'Cannot verify the computer. Check the fingerprint and device clocks.';
-      again = false;
-    } on BridgeError catch (e) {
-      reason = e.message;
-      again = false;
-    } on FormatException {
-      reason = 'Incompatible desktop response.';
-      again = false;
-    } on TimeoutException {
-      reason = target.unreachable;
-    } on IOException {
-      reason = target.unreachable;
-    } catch (_) {
-      reason = 'Connection failed. Check the PC and scan a new pairing code.';
-    }
-    if (!mounted || link != bridge) return;
-    _stop(reason);
-    if (again &&
-        target.paired &&
-        !background &&
-        ref.read(preferences)['auto'] == true) {
-      final delay = backoff(failures++);
-      setState(() {
-        status = '$reason Retrying in ${delay.inSeconds}s.';
-        busy = true;
-      });
-      retry = Timer(delay, () => _connect(target));
-    }
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      background = true;
-      resumeSession = active || retry != null;
-      if (link != null || retry != null) _stop();
-    } else if (state == AppLifecycleState.resumed && background) {
-      background = false;
-      if (resumeSession) _resume();
+  void didChangeAppLifecycleState(AppLifecycleState next) {
+    if (next == AppLifecycleState.paused) {
+      foreground = false;
+      if (state == 'active') {
+        _stop();
+        auto = true;
+      }
+    } else if (next == AppLifecycleState.resumed && !foreground) {
+      foreground = true;
+      if (target == null) _scan();
     }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     retry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    bluetooth.setMethodCallHandler(null);
+    watchdog?.cancel();
     link?.close();
-    WakelockPlus.disable();
+    unawaited(bluetooth.invokeMethod<void>('close'));
+    unawaited(WakelockPlus.disable());
     super.dispose();
-  }
-
-  void _settings() {
-    final current = active ? saved.first : null;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SettingsScreen(
-          disconnect: current == null ? null : () => _stop(),
-          forget: current == null ? null : () => _forget(current),
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(preferences, (previous, next) {
-      if (active) WakelockPlus.toggle(enable: next['awake'] == true);
-      if (next['auto'] == false && retry != null) _stop();
-    });
-    if (splash) return const SplashScreen();
-    if (active) return TrackpadScreen(link!, ref.watch(preferences), _settings);
+    if (state == 'active') {
+      return TrackpadScreen(link!, ref.watch(preferences), () {
+        final name = computers[target] ?? 'Computer';
+        sheetOpen = true;
+        showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => SettingsScreen(name, _stop),
+        ).whenComplete(() => sheetOpen = false);
+      });
+    }
     return ConnectionScreen(
-      status: status,
-      busy: busy,
-      saved: saved,
+      state: state,
+      computers: computers,
+      target: target,
       connect: _connect,
-      settings: _settings,
       cancel: _stop,
-      forget: _forget,
+      scan: _scan,
+      settings: () => bluetooth.invokeMethod<void>(
+        state == 'denied' ? 'permissions' : 'settings',
+      ),
     );
   }
 }

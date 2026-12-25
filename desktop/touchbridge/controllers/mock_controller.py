@@ -17,5 +17,11 @@ class MockController(InputController):
     def _button(self, button: Button, down: bool) -> None:
         self.events.append(("button", button, down))
 
+    def zoom(self, amount: float) -> None:
+        self.events.append(("zoom", amount))
+
+    def switch_workspace(self, direction: str) -> None:
+        self.events.append(("workspace", direction))
+
     def _close(self) -> None:
         self.events.append(("close",))

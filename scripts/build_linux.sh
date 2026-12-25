@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Build on Ubuntu amd64"; exit 1; }
-version=${TB_VERSION:-0.1.1~dev1}
+version=${TB_VERSION:-0.2.0~dev1}
 dpkg --validate-version "$version"
 mkdir -p dist
 stage=$(mktemp -d)
@@ -22,11 +22,11 @@ Architecture: amd64
 Maintainer: Om Yengantiwar <OM0126@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: python3.12, acl, pkexec, libgl1, libegl1, libdbus-1-3, libglib2.0-0t64, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxcb-randr0, libxcb-render-util0, libxcb-image0, libxcb-sync1, libxcb-xfixes0, libx11-xcb1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1
-Description: Local wireless trackpad receiver for Ubuntu
- Uses an Android phone as a relative mouse on a private network.
+Depends: python3.12, bluez, acl, pkexec, libgl1, libegl1, libdbus-1-3, libglib2.0-0t64, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxcb-randr0, libxcb-render-util0, libxcb-image0, libxcb-sync1, libxcb-xfixes0, libx11-xcb1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1
+Description: Bluetooth trackpad receiver for Ubuntu
+ Uses an Android phone as a trackpad over Bluetooth.
 CONTROL
-QT_QPA_PLATFORM=offscreen /usr/bin/python3.12 -I -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from touchbridge.main import QApplication; app=QApplication([])' "$app"
+QT_QPA_PLATFORM=offscreen /usr/bin/python3.12 -I -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from touchbridge.network.bluetooth import Bluetooth; from touchbridge.main import main; sys.argv=["touchbridge","--smoke-test"]; main()' "$app"
 dpkg-deb --root-owner-group -Zxz -z3 --threads-max=2 --build "$stage" dist/touchbridge-ubuntu-amd64.deb
 dpkg-deb --info dist/touchbridge-ubuntu-amd64.deb
 (cd dist && sha256sum touchbridge-ubuntu-amd64.deb > touchbridge-ubuntu-amd64.deb.sha256)

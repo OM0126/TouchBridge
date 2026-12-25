@@ -2,81 +2,117 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/preferences.dart';
+import '../core/theme/palette.dart';
 
 class SettingsScreen extends ConsumerWidget {
-  final VoidCallback? disconnect, forget;
-  const SettingsScreen({super.key, this.disconnect, this.forget});
+  const SettingsScreen(this.name, this.disconnect, {super.key});
+  final String name;
+  final VoidCallback disconnect;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = ref.watch(preferences);
     final edit = ref.read(preferences.notifier);
-    Widget toggle(String key, String label) => SwitchListTile.adaptive(
-      title: Text(label),
+    Widget toggle(String key, String title) => SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
       value: p[key] as bool,
-      onChanged: (v) => edit.update(key, v),
+      onChanged: (value) => edit.update(key, value),
     );
-    Widget slider(String key, String label, double min, double max) => Column(
-      children: [
-        ListTile(
-          title: Text(label),
-          trailing: Text((p[key] as double).toStringAsFixed(1)),
-        ),
-        Slider(
-          min: min,
-          max: max,
-          value: p[key] as double,
-          onChanged: (v) => edit.update(key, v),
-        ),
-      ],
-    );
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: SafeArea(
-        child: ListView(
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            slider('speed', 'Cursor sensitivity', 0.2, 4),
-            toggle('acceleration', 'Cursor acceleration'),
-            slider('wheel', 'Scroll sensitivity', 0.5, 12),
-            toggle('natural', 'Natural scrolling'),
-            toggle('tap', 'Tap to click'),
-            if (p['tap'] == true)
-              slider('tapMs', 'Tap duration (ms)', 120, 400),
-            toggle('threeDrag', 'Three-finger drag'),
-            toggle('haptics', 'Click feedback'),
-            if (p['haptics'] == true) toggle('strong', 'Stronger vibration'),
-            toggle('awake', 'Keep screen awake'),
-            toggle('auto', 'Reconnect automatically'),
-            ListTile(
-              title: const Text('Appearance'),
-              trailing: DropdownButton<String>(
-                value: p['theme'] as String,
-                items: const [
-                  DropdownMenuItem(value: 'dark', child: Text('Dark')),
-                  DropdownMenuItem(value: 'light', child: Text('Light')),
-                  DropdownMenuItem(value: 'system', child: Text('System')),
-                ],
-                onChanged: (v) {
-                  if (v != null) edit.update('theme', v);
-                },
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Done',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
             ),
-            ListTile(title: const Text('Reset settings'), onTap: edit.reset),
-            if (disconnect != null)
-              ListTile(
-                title: const Text('Disconnect'),
-                onTap: () {
-                  Navigator.pop(context);
-                  disconnect!();
-                },
-              ),
-            if (forget != null)
-              ListTile(
-                title: const Text('Forget computer'),
-                onTap: () {
-                  Navigator.pop(context);
-                  forget!();
-                },
-              ),
+            const SizedBox(height: 16),
+            Text('Trackpad color', style: text.titleSmall),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final item in padColors.entries)
+                  Semantics(
+                    selected: item.key == p['pad'],
+                    child: IconButton(
+                      tooltip: item.key,
+                      onPressed: () => edit.update('pad', item.key),
+                      padding: const EdgeInsets.all(4),
+                      icon: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        width: 39,
+                        height: 39,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: item.value,
+                          border: Border.all(
+                            color: Theme.of(context).dividerColor,
+                          ),
+                        ),
+                        child: item.key == p['pad']
+                            ? Icon(
+                                Icons.check_rounded,
+                                color: padInk(item.value),
+                                size: 21,
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            Text('Pointer speed', style: text.titleSmall),
+            Slider(
+              value: p['speed'] as double,
+              min: .2,
+              max: 4,
+              onChanged: (v) => edit.update('speed', v),
+            ),
+            toggle('haptics', 'Click feedback'),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Gestures'),
+              children: [
+                toggle('tap', 'Tap to click'),
+                toggle('natural', 'Natural scrolling'),
+                toggle('acceleration', 'Pointer acceleration'),
+                toggle('pinch', 'Pinch to zoom'),
+                toggle('swipes', 'Three-finger gestures'),
+                if (p['swipes'] == true)
+                  toggle('threeDrag', 'Drag instead of swipe'),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Tap with two fingers to right-click. Slide them to scroll. Tap, then hold and move to drag. Zoom and workspace gestures depend on your computer and app.',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: disconnect,
+              child: const Text('Disconnect'),
+            ),
           ],
         ),
       ),

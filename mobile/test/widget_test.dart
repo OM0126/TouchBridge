@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:touchbridge/core/network/bridge.dart';
 import 'package:touchbridge/providers/preferences.dart';
 import 'package:touchbridge/screens/trackpad_screen.dart';
+import 'package:touchbridge/screens/settings_screen.dart';
+import 'package:touchbridge/screens/connection_screen.dart';
 
 class RecordingBridge extends Bridge {
   final events = <Packet>[];
@@ -14,11 +16,6 @@ class RecordingBridge extends Bridge {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('pairing material is never persisted as a trusted device', () {
-    final t = Target('10.0.0.1', 8765, 'a' * 64, 'b' * 32);
-    expect(t.save, throwsStateError);
-  });
-
   test('preferences survive a new provider container and reset', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -57,4 +54,41 @@ void main() {
       expect(link.events.map((m) => m['button']), ['left', 'right']);
     },
   );
+
+  testWidgets('one tap selects the named computer', (tester) async {
+    String? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConnectionScreen(
+          state: 'scanning',
+          computers: const {'a': 'Studio PC'},
+          target: null,
+          connect: (id) => selected = id,
+          cancel: () {},
+          scan: () {},
+          settings: () {},
+        ),
+      ),
+    );
+    await tester.tap(find.text('Studio PC'));
+    expect(selected, 'a');
+    expect(find.textContaining('QR'), findsNothing);
+  });
+  testWidgets('color selection persists on a narrow phone', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.binding.setSurfaceSize(const Size(320, 540));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [storage.overrideWithValue(prefs)],
+        child: MaterialApp(
+          home: Scaffold(body: SettingsScreen('Office', () {})),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Sage'));
+    await tester.pumpAndSettle();
+    expect(prefs.getString('pad'), 'Sage');
+  });
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/network/bridge.dart';
 import '../gestures/gesture_engine.dart';
+import '../core/theme/palette.dart';
 
 class TrackpadScreen extends StatefulWidget {
   final Bridge bridge;
@@ -51,7 +52,9 @@ class _Pad extends State<TrackpadScreen> {
       natural: p['natural'] == true,
       acceleration: p['acceleration'] == true,
       tap: p['tap'] == true,
-      threeDrag: p['threeDrag'] == true,
+      threeDrag: p['swipes'] == true && p['threeDrag'] == true,
+      swipes: p['swipes'] == true,
+      pinch: p['pinch'] == true,
     );
   }
 
@@ -63,65 +66,88 @@ class _Pad extends State<TrackpadScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: dark
-                ? const [Color(0xff222426), Color(0xff101113)]
-                : const [Color(0xfff8faf9), Color(0xffe3e7e7)],
-          ),
-        ),
-        child: SafeArea(
+    final surface = padColors[widget.prefs['pad']] ?? padColors.values.first;
+    final ink = padInk(surface);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: ink == Colors.white
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: surface,
+        body: SafeArea(
           child: Padding(
-            padding: MediaQuery.systemGestureInsetsOf(context),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (e) => engine.down(
-                    e.pointer,
-                    e.localPosition,
-                    e.timeStamp.inMilliseconds,
-                  ),
-                  onPointerMove: (e) => engine.move(
-                    e.pointer,
-                    e.localPosition,
-                    e.timeStamp.inMilliseconds,
-                  ),
-                  onPointerUp: (e) =>
-                      engine.up(e.pointer, e.timeStamp.inMilliseconds),
-                  onPointerCancel: (_) => engine.cancel(),
+            padding:
+                MediaQuery.systemGestureInsetsOf(context) +
+                const EdgeInsets.all(5),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.alphaBlend(
+                      Colors.white.withValues(alpha: .045),
+                      surface,
+                    ),
+                    surface,
+                    Color.alphaBlend(
+                      Colors.black.withValues(alpha: .035),
+                      surface,
+                    ),
+                  ],
                 ),
-                const Positioned(
-                  top: 20,
-                  left: 20,
-                  child: IgnorePointer(
-                    child: Icon(
-                      Icons.circle,
-                      size: 9,
-                      color: Color(0xff55c7a0),
-                      semanticLabel: 'Connected',
+                border: Border.all(color: ink.withValues(alpha: .13)),
+                borderRadius: BorderRadius.circular(26),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (e) => engine.down(
+                      e.pointer,
+                      e.localPosition,
+                      e.timeStamp.inMilliseconds,
+                    ),
+                    onPointerMove: (e) => engine.move(
+                      e.pointer,
+                      e.localPosition,
+                      e.timeStamp.inMilliseconds,
+                    ),
+                    onPointerUp: (e) =>
+                        engine.up(e.pointer, e.timeStamp.inMilliseconds),
+                    onPointerCancel: (_) => engine.cancel(),
+                  ),
+                  Positioned(
+                    top: 21,
+                    left: 22,
+                    child: IgnorePointer(
+                      child: Icon(
+                        Icons.bluetooth_connected,
+                        semanticLabel: 'Connected',
+                        size: 17,
+                        color: ink.withValues(alpha: .53),
+                      ),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: IconButton(
-                    tooltip: 'Settings',
-                    icon: const Icon(Icons.tune, size: 20),
-                    onPressed: () {
-                      engine.cancel();
-                      widget.settings();
-                    },
+                  Positioned(
+                    top: 2,
+                    right: 4,
+                    child: IconButton(
+                      tooltip: 'Settings',
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        size: 21,
+                        color: ink.withValues(alpha: .68),
+                      ),
+                      onPressed: () {
+                        engine.cancel();
+                        widget.settings();
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

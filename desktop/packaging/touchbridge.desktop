@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=TouchBridge
-Comment=Connect an Android phone as a wireless trackpad
+Comment=Connect an Android phone as a Bluetooth trackpad
 Exec=/usr/bin/touchbridge
 Icon=touchbridge
 Terminal=false

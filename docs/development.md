@@ -1,69 +1,25 @@
-# Working on TouchBridge
+# Build and test
 
-Use the TouchBridge directory as your VS Code workspace and select
-.venv/bin/python. On this host the shell selects Conda Python 3.14.6 by default.
-The environment was created with /usr/bin/python3.12 (3.12.3). The inspected
-system was Ubuntu 24.04.5 LTS, GNOME Wayland, x86-64, kernel 7.0.0-44-generic,
-Git 2.43 and OpenJDK 21.0.13.1. The project is an independent repository
-because the parent Git root was the user's home directory.
+## Ubuntu 24.04
 
-## Local tools
-
-The original PATH lacked Flutter, Dart and the Android SDK. The development
-checkout uses a private .tooling directory with Flutter 3.50.4, Dart 3.14.4,
-Android platforms 35 and 36, build tools 36.0.0 and NDK 28.2.13676358. For a new checkout
-install Flutter stable and the Android SDK normally. Use the same SDK versions
-as CI. The setup script installs desktop packages only.
+Install Python 3.12 including venv and development headers, a C compiler and Qt runtime system libraries. For the receiver install BlueZ, acl and pkexec. See the package dependencies in scripts/build_linux.sh. From the repository root run the following commands as a desktop user.
 
 ```sh
-export PATH="$PWD/.tooling/flutter/bin:$PATH"
-export ANDROID_HOME="$PWD/.tooling/android-sdk"
-export ANDROID_USER_HOME="$PWD/.tooling/android-home"
-export GRADLE_USER_HOME="$PWD/.tooling/gradle"
-.venv/bin/python -m pytest desktop -q
+scripts/setup_linux.sh
 .venv/bin/ruff check desktop scripts
-.venv/bin/ruff format --check desktop scripts
-(cd mobile && flutter pub get && flutter analyze && flutter test)
-PYTHONPATH=desktop .venv/bin/python scripts/test_interop.py
-./scripts/build_linux.sh
-./scripts/build_android.sh debug
+.venv/bin/python -m pytest desktop
+.venv/bin/python -m touchbridge.main --mock
+scripts/build_linux.sh
 ```
 
-Use those exports only when .tooling is installed here. Tests need loopback
-sockets. No test requires hardware permissions. An offscreen Qt window lets CI
-check the server controls without a physical display. Gradle serializes work
-per project. Let one build finish before starting the next.
+Mock mode opens a demonstration window without using Bluetooth or input devices. Omit the flag to use the system adapter. To test the packaged GUI without an adapter use `QT_QPA_PLATFORM=offscreen touchbridge --smoke-test`.
 
-## How to trace a drag
+## Windows and macOS
 
-Start at TrackpadScreen's Listener in mobile/lib/screens. Each pointer carries
-an ID, position and timestamp. GestureEngine waits for movement before deciding
-between a tap and a drag. Bridge holds a single coalesced motion and flushes it
-before a button transition. Receiver authenticates once per TLS connection.
-Session validates every event. InputController tracks the pressed button and
-LinuxController writes its press and release as separate kernel reports. To
-observe this sequence safely inspect the event assertions in scripts/test_interop.py.
+Use Python 3.12 in an activated virtual environment. Run `python -m pip install "./desktop[gui]"` then `python -m touchbridge.main`. To package, install PyInstaller 6 and follow .github/workflows/native.yml on the target OS, including macOS usage descriptions and ad hoc signing.
 
-## Packaging and release
+## Android
 
-The Debian builder stages the installed runtime dependency closure from wheel
-manifests, application sources and the launcher. System Python 3.12 runs in
-isolated mode with this private library directory. Rebuild after editing
-desktop code. Run apt simulation with
-`apt-get -s install ./dist/touchbridge-ubuntu-amd64.deb`.
+With Flutter, Java 21, Android SDK 36 and licenses configured, run `scripts/build_android.sh debug`. This analyzes, tests and builds the APK. Run `.venv/bin/python scripts/test_interop.py` from the root with Dart on PATH to send real application frames over local pipes to a mock controller.
 
-The debug APK is for development. For a private signed build set TB_KEYSTORE
-to an absolute path outside the repository, TB_STORE_PASSWORD, TB_KEY_ALIAS
-and TB_KEY_PASSWORD in a secure environment, then use scripts/build_android.sh
-release. Never paste credentials into source, issues, shell history or logs.
-
-GitHub Actions files are prepared locally. Before a release, review dependency
-licenses, pin actions to reviewed revisions, protect tags and add required
-reviewers to release-signing and public-release. Put the three signing values
-and TB_KEYSTORE_BASE64 in release-signing environment secrets. Align the tag,
-pubspec version, increasing Android build number and desktop package version.
-A vX.Y.Z tag runs both test suites and packages installers. Publication additionally
-requires the TOUCHBRIDGE_PUBLISH repository variable set to approved and the
-public-release environment review. Keep it unset until the owner approves a
-release. Manual testing builds use preview-X.Y.Z tags. Only vX.Y.Z tags
-trigger the production signing workflow.
+The native build workflow checks startup before archiving. None of these automated checks proves a working radio link. Run the [device checklist](device-checklist.md) before claiming compatibility.

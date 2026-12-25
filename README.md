@@ -1,72 +1,24 @@
 # TouchBridge
 
-Use an Android touchscreen as a relative mouse for Ubuntu 24.04. Local Wi-Fi
-works offline without an account. For **different networks**, use the
-[Tailscale setup](docs/installation.md#connect-across-different-networks)
-with the 0.1.1 preview on both devices.
+Turn an Android phone into a Bluetooth trackpad. Open the computer app, tap the computer name on the phone, then approve the connection. Both devices can be offline.
 
-**Development preview.** The Linux device has accepted bounded motion on a
-Wayland host. The Dart client and Python server have exchanged input over TLS
-on loopback. The complete phone-to-desktop experience still needs physical
-testing. The Android preview uses a debug signing key.
+[Download Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.2.0/touchbridge-android-debug.apk) · [Ubuntu 24.04 x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.2.0/touchbridge-ubuntu-amd64.deb) · [Windows, Mac and all downloads](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.2.0)
 
-## Install the 0.1.1 preview
+## Get connected
 
-[Download Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/touchbridge-android-debug.apk) · [Download Ubuntu 24.04 package (amd64)](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/touchbridge-ubuntu-amd64.deb) · [SHA-256 checksums](https://github.com/OM0126/TouchBridge/releases/download/preview-0.1.1/SHA256SUMS)
+1. Install **0.2.0 on both devices** and turn on Bluetooth. Close any older receiver.
+2. Open TouchBridge on the computer. On Windows or Mac, open Bluetooth settings for first pairing.
+3. Open TouchBridge on Android. Allow nearby devices, tap the computer name and confirm matching pairing codes if asked.
+4. Select **Allow** on the computer. Approve the system input permission if prompted.
 
-Scan this **download code** with your phone’s regular camera to get the APK.
+Move one finger to point. Tap to click, tap with two fingers to right-click, or slide two fingers to scroll. Tap the sliders in the upper right to change the trackpad color, adjust pointer speed or disconnect.
 
-![Download the TouchBridge Android test APK](docs/android-download.png)
+[Install and remove](docs/installation.md) · [Gestures](docs/gestures.md) · [Troubleshooting](docs/troubleshooting.md)
 
-1. On Android, open the downloaded APK. If asked, allow your browser to install
-   this app, then switch that permission off again.
-2. On Ubuntu, install the .deb and open TouchBridge. In **Settings**, choose
-   Wi-Fi for the same local network or Tailscale for different networks.
-   For Tailscale, connect both devices to the same Tailscale network first.
-3. Click **Start server** on Ubuntu. In TouchBridge on Android, tap **Scan QR code**
-   and scan the **pairing code** shown by the Ubuntu app. Approve the phone on Ubuntu.
+## Preview limits
 
-See the [installation and verification guide](docs/installation.md) before testing.
-GitHub only distributes the files. The phone connects directly to your computer.
+Android 7+ and Bluetooth Classic are required. The list can include computers without a running receiver. The Android APK is debug-signed. Ubuntu is packaged for 24.04 amd64. Windows and macOS builds are experimental and lack trusted publisher signatures. Physical phone-to-computer tests are pending. Zoom and workspace gestures use desktop shortcuts, so behavior varies by app, keyboard layout and desktop settings.
 
-## Try the first milestone
+## Development
 
-From this directory with the project environment already installed, run:
-
-```sh
-./scripts/test_mouse.sh
-./scripts/test_mouse.sh --real
-```
-
-The first command uses a mock. The second requests temporary device permission,
-waits three seconds and sends a small right and left movement. Release physical
-mouse buttons beforehand. It sends no clicks. Read the [permission and
-installation guide](docs/installation.md) first.
-
-For a new development checkout, install prerequisites from that guide and run
-`./scripts/setup_linux.sh`. Use `.venv/bin/python -m touchbridge.main` for the
-receiver, or append `--mock` for loopback simulation with no real input. Select
-the Wi-Fi adapter in Settings, then start the server. Scan its code in the
-Android app and allow the phone on the computer.
-
-| Action | Gesture |
-| --- | --- |
-| Move | Slide one finger |
-| Left or double click | Tap once or twice |
-| Right click | Tap two fingers together |
-| Drag | Tap, touch again, hold briefly, slide and release |
-| Scroll | Slide two fingers vertically or horizontally |
-| Optional drag | Enable three-finger drag in Settings |
-
-Pinch zoom, workspace switching and overview gestures are unavailable with
-the current mouse-only backend. See [gesture details](docs/gestures.md).
-
-## Explore the project
-
-- [Progress and next verification](PROGRESS.md) · [Physical tests](docs/device-checklist.md)
-- [Architecture](docs/architecture.md) · [Networking](docs/networking.md) · [Protocol](shared/protocol/v1.md)
-- [Security model](docs/security.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Development and builds](docs/development.md) · [Roadmap](docs/roadmap.md)
-
-The repository uses the [MIT license](LICENSE). Bundled libraries retain
-their own licenses.
+[Architecture](docs/architecture.md) · [Build and test](docs/development.md) · [Protocol](shared/protocol/v1.md) · [Security](docs/security.md) · [Progress](PROGRESS.md)

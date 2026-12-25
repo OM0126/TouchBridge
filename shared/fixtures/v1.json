@@ -2,24 +2,8 @@
   "valid": [
     {
       "version": 1,
-      "type": "hello"
-    },
-    {
-      "version": 1,
-      "type": "pair",
-      "name": "Om's Phone",
-      "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      "version": 1,
-      "type": "auth",
-      "credential": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      "version": 1,
       "type": "ready",
-      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "credential": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
       "version": 1,
@@ -83,11 +67,6 @@
       "sequence": 8,
       "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "direction": "left"
-    },
-    {
-      "version": 1,
-      "type": "error",
-      "code": "denied"
     },
     {
       "version": 1,
@@ -163,6 +142,13 @@
       "type": "shell",
       "sequence": 1,
       "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "version": 1,
+      "type": "zoom",
+      "sequence": 7,
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "amount": 2
     }
   ]
 }

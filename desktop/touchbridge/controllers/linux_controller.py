@@ -11,9 +11,29 @@ BUTTONS = {"left": e.BTN_LEFT, "right": e.BTN_RIGHT}
 WHEELS = (e.REL_HWHEEL, e.REL_WHEEL)
 
 
+# These are the only local shortcuts the gesture recognizer can trigger.
+SHORTCUTS = {
+    "in": (e.KEY_LEFTCTRL, e.KEY_EQUAL),
+    "out": (e.KEY_LEFTCTRL, e.KEY_MINUS),
+    "left": (e.KEY_LEFTMETA, e.KEY_PAGEUP),
+    "right": (e.KEY_LEFTMETA, e.KEY_PAGEDOWN),
+    "up": (e.KEY_LEFTMETA,),
+    "down": (e.KEY_LEFTMETA, e.KEY_D),
+}
+
+
+class _ShortcutDevice(UInput):
+    # Write only. Do not probe /dev/input/event* or wait for read permission.
+    def _find_device(self, fd: int) -> None:
+        return None
+
+
 class LinuxController(InputController):
-    def __init__(self, sensitivity: float = 1.0, *, high_resolution: bool = True) -> None:
+    def __init__(
+        self, sensitivity: float = 1.0, *, high_resolution: bool = True, gestures: bool = False
+    ) -> None:
         super().__init__(sensitivity)
+        self._shortcuts = None
         self._wheel_rest = [0, 0]
         self._fine = ()
         if high_resolution and all(
@@ -39,6 +59,16 @@ class LinuxController(InputController):
                 name="TouchBridge Mouse",
                 phys="touchbridge/input0",
             )
+            if gestures:
+                try:
+                    self._shortcuts = _ShortcutDevice(
+                        {e.EV_KEY: sorted({k for keys in SHORTCUTS.values() for k in keys})},
+                        name="TouchBridge Gestures",
+                        phys="touchbridge/input1",
+                    )
+                except BaseException:
+                    self._device.close()
+                    raise
         except (OSError, UInputError) as exc:
             raise OSError(f"Could not create virtual mouse via /dev/uinput: {exc}") from exc
 
@@ -72,5 +102,29 @@ class LinuxController(InputController):
         self._wheel_rest = [0, 0]
         super().release_all()
 
+    def _shortcut(self, action: str) -> None:
+        self._check_open()
+        if not self._shortcuts:
+            return
+        keys = SHORTCUTS[action]
+        try:
+            for key in keys:
+                self._shortcuts.write(e.EV_KEY, key, 1)
+                self._shortcuts.syn()
+        finally:
+            for key in reversed(keys):
+                self._shortcuts.write(e.EV_KEY, key, 0)
+                self._shortcuts.syn()
+
+    def zoom(self, amount: float) -> None:
+        self._shortcut("in" if amount > 0 else "out")
+
+    def switch_workspace(self, direction: str) -> None:
+        self._shortcut(direction)
+
     def _close(self) -> None:
-        self._device.close()
+        try:
+            if self._shortcuts:
+                self._shortcuts.close()
+        finally:
+            self._device.close()

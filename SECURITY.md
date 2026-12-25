@@ -1,8 +1,3 @@
 # Reporting a vulnerability
 
-Stop the receiver and revoke affected devices if unauthorized control is
-suspected. See docs/security.md for identity rotation. Use private vulnerability
-reporting on the official repository once it is available, or contact the
-maintainer privately. Avoid public reports containing live credentials, keys,
-QR codes or personal information. This development build has no completed
-independent security audit.
+Close TouchBridge and forget affected Bluetooth pairings if you suspect unauthorized control. Review [permissions](docs/security.md). Contact the maintainer privately or use private vulnerability reporting if available. Keep device names, addresses, pairing codes and personal information out of public reports.

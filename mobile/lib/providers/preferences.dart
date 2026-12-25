@@ -13,7 +13,9 @@ const defaults = <String, Object>{
   'awake': true,
   'auto': true,
   'threeDrag': false,
-  'theme': 'dark',
+  'pad': 'Graphite',
+  'pinch': true,
+  'swipes': true,
 };
 final storage = Provider<SharedPreferences>(
   (ref) => throw StateError('Storage not initialized'),
