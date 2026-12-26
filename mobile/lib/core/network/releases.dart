@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-const currentVersion = '0.3.0';
+const currentVersion = '0.4.0';
 const releasePath = 'OM0126/TouchBridge';
 const apkName = 'touchbridge-android-debug.apk';
 

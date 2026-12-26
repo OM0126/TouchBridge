@@ -17,3 +17,11 @@
 - [x] Local discovery, TLS and code confirmation, desktop viewer and update checks.
 - [x] 24 Flutter tests, 71 desktop tests, Dart mouse interoperability and offscreen viewer with 60 generated 720p frames in both orientations. APK signature and alignment checked. Ubuntu package built and apt upgrade simulated.
 - [ ] Physical phone tests, latency measurement and full installation of a future update. See [hardware acceptance](docs/device-checklist.md).
+
+## 0.4.0 trackpad and iPhone preview
+
+- [x] Immediate first motion, bounded writes, velocity-based acceleration, momentum, gesture controls and high-refresh display request.
+- [x] Wi-Fi mouse for Flutter on iPhone and Android. Tested Dart client against local TLS receiver with mock input, including code matching and drag release.
+- [x] Ubuntu AirPlay receiver integration, manual Android screen address and adaptive video bitrate. Capable Android encoders can request 60 fps.
+- [x] 74 desktop tests and 29 Flutter tests. Packaging workflow for an unsigned iPhone device build.
+- [ ] Test actual phones, AirPlay interoperability, cursor latency, refresh rates and video under congestion. Production Apple signing and distribution are pending.

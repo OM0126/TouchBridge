@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 
@@ -23,10 +24,74 @@ class GestureEngine {
     this.threeDrag = false,
     this.swipes = true,
     this.pinch = false,
+    this.momentum = false,
+    this.smartZoom = false,
+    this.four = false,
   });
   final Emit emit;
   final double speed, wheel;
-  final bool acceleration, natural, tap, threeDrag, swipes, pinch;
+  final bool acceleration,
+      natural,
+      tap,
+      threeDrag,
+      swipes,
+      pinch,
+      momentum,
+      smartZoom,
+      four;
+  Timer? _glide, _rightClick;
+  Offset _velocity = Offset.zero, _rightAt = Offset.zero;
+  bool _magnified = false;
+  double _gain = 1, _spread = 0;
+  double get _radius {
+    final center = _center;
+    return fingers.values.fold<double>(
+          0,
+          (sum, f) => sum + (f.point - center).distance,
+        ) /
+        fingers.length;
+  }
+
+  void _coast(int ms) {
+    if (!momentum || ms - _lastMove > 50 || _velocity.distance < 0.14) return;
+    final clock = Stopwatch()..start();
+    var previous = 0;
+    final velocity = _velocity;
+    _glide = Timer.periodic(const Duration(milliseconds: 10), (t) {
+      final now = max(t.tick * 10, clock.elapsedMilliseconds);
+      // Integrate an exponential decay over elapsed time, including missed ticks.
+      final delta = velocity * (125 * (exp(-previous / 125) - exp(-now / 125)));
+      previous = now;
+      if (now > 550 || delta.distance < 0.2 || delta.distance > 200) {
+        t.cancel();
+        return;
+      }
+      _scroll(delta);
+    });
+  }
+
+  void _scroll(Offset delta) {
+    final scale = wheel * (natural ? 1 : -1);
+    emit({'type': 'scroll', 'dx': -delta.dx * scale, 'dy': delta.dy * scale});
+  }
+
+  void _secondaryTap() {
+    if (!smartZoom) {
+      emit({'type': 'click', 'button': 'right'});
+    } else if (_rightClick?.isActive == true &&
+        (_rightAt - _base).distance < 48) {
+      _rightClick?.cancel();
+      _magnified = !_magnified;
+      emit({'type': 'zoom', 'amount': _magnified ? 1 : -1});
+    } else {
+      _rightClick?.cancel();
+      _rightAt = _base;
+      _rightClick = Timer(const Duration(milliseconds: 260), () {
+        if (fingers.isEmpty) emit({'type': 'click', 'button': 'right'});
+      });
+    }
+  }
+
   final int tapMs;
   final fingers = <int, Finger>{};
   Mode mode = Mode.pending;
@@ -44,7 +109,10 @@ class GestureEngine {
       (fingers.values.first.point - fingers.values.last.point).distance;
 
   void down(int id, Offset p, int ms) {
+    _glide?.cancel();
     if (fingers.isEmpty) {
+      _gain = 1;
+      _velocity = Offset.zero;
       _first = ms;
       _peak = 0;
       _lifting = false;
@@ -65,7 +133,8 @@ class GestureEngine {
       _zoom = 0;
       _second = false;
     }
-    if (_lifting || mode != Mode.pending || fingers.length > 3) {
+    if (fingers.length == 4) _spread = _radius;
+    if (_lifting || mode != Mode.pending || fingers.length > (four ? 4 : 3)) {
       _release();
       mode = Mode.blocked;
     }
@@ -80,7 +149,19 @@ class GestureEngine {
     final travel = center - _base;
     final count = fingers.length;
     if (mode == Mode.pending) {
-      if (count == 2) {
+      if (count == 4) {
+        final spread = _radius - _spread;
+        if (spread.abs() >= 25 && spread.abs() > travel.distance) {
+          mode = Mode.blocked;
+          emit({'type': 'workspace', 'direction': spread > 0 ? 'down' : 'up'});
+          return;
+        }
+        if (travel.distance < 12 ||
+            travel.distance < (_radius - _spread).abs()) {
+          return;
+        }
+        mode = Mode.swiping;
+      } else if (count == 2) {
         // Android reports one pointer at a time. Let the second pointer
         // catch up before classifying the span change as a pinch.
         final bothMoved = fingers.values.every(
@@ -95,7 +176,7 @@ class GestureEngine {
         } else {
           return;
         }
-      } else if (travel.distance >= (count == 3 ? 8 : 2)) {
+      } else if (travel.distance >= (count == 3 ? 8 : 1.5)) {
         if (count == 3 && !threeDrag) {
           mode = swipes ? Mode.swiping : Mode.blocked;
         } else if (count == 3 || _second && ms - _first >= 110) {
@@ -142,17 +223,29 @@ class GestureEngine {
     _previous = center;
     _lastMove = ms;
     if (mode == Mode.scrolling) {
-      final scale = wheel * (natural ? 1 : -1);
-      emit({'type': 'scroll', 'dx': -delta.dx * scale, 'dy': delta.dy * scale});
+      // Multi-touch samples can share a timestamp. Bound their velocity.
+      final instantaneous = delta / max(4, dt).toDouble();
+      _velocity = _velocity * .65 + instantaneous * .35;
+      if (_velocity.distance > 2.4) {
+        _velocity = _velocity * (2.4 / _velocity.distance);
+      }
+      _scroll(delta);
     } else if (mode == Mode.moving || mode == Mode.dragging) {
-      final scale =
-          speed * (acceleration ? 1 + min(2.0, delta.distance / dt * 0.65) : 1);
+      if (acceleration) {
+        // Smooth only acceleration gain. Never filter pointer position or add a tail.
+        final velocity = delta.distance / dt;
+        final target =
+            1 + 1.7 * velocity * velocity / (velocity * velocity + 1.5);
+        _gain += (target - _gain) * (1 - exp(-dt / 24));
+      }
+      final scale = speed * _gain;
       emit({'type': 'move', 'dx': delta.dx * scale, 'dy': delta.dy * scale});
     }
   }
 
   void up(int id, int ms) {
     if (fingers.remove(id) == null) return;
+    if (!_lifting && mode == Mode.scrolling) _coast(ms);
     _lifting = true;
     _release();
     if (fingers.isEmpty &&
@@ -161,7 +254,11 @@ class GestureEngine {
         _tapAllowed &&
         ms - _first <= tapMs &&
         _peak <= 2) {
-      emit({'type': 'click', 'button': _peak == 2 ? 'right' : 'left'});
+      if (_peak == 2) {
+        _secondaryTap();
+        return;
+      }
+      emit({'type': 'click', 'button': 'left'});
       if (_peak == 1 && !_second) {
         _lastTap = ms;
         _tapAt = _base;
@@ -177,6 +274,8 @@ class GestureEngine {
   }
 
   void cancel() {
+    _glide?.cancel();
+    _rightClick?.cancel();
     _release();
     _lastTap = null;
     fingers.clear();

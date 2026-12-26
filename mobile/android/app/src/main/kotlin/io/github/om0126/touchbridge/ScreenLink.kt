@@ -117,6 +117,8 @@ class ScreenLink(private val ip: String, private val pin: String) {
         socket?.soTimeout = 6500
     }
 
+    fun hasRoom() = inFlight.get()<3 && frames.remainingCapacity()>0
+
     fun video(key:Boolean, bytes:ByteArray):Boolean {
         if (closed.get() || inFlight.get() >= 3 || bytes.size !in 1..1048576) return false
         inFlight.incrementAndGet()

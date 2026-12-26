@@ -32,6 +32,9 @@ class ProjectionService : Service() {
     private var header=byteArrayOf()
     private var resync=true
     private var lastSync=0L
+    private var bitrate=3_500_000
+    private var targetRate=3_500_000
+    private var lastRateChange=0L
     @Volatile private var stopping=false
 
     override fun onBind(intent: Intent?) = null
@@ -88,7 +91,7 @@ class ProjectionService : Service() {
         if(Build.VERSION.SDK_INT<34) handler.post { val p=realSize(); configure(p.x,p.y) }
     }
 
-    private fun configure(w:Int,h:Int) {
+    private fun configure(w:Int,h:Int, preferFast:Boolean=true) {
         if(stopping || w<=0 || h<=0)return
         val scale=min(1.0,min(1280.0/max(w,h),720.0/min(w,h)))
         val x=max(64,(w*scale).toInt()/16*16)
@@ -98,23 +101,38 @@ class ProjectionService : Service() {
             display?.surface=null
             releaseEncoder()
             width=x; height=y; header=byteArrayOf(); resync=true
+            val encoder=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec=encoder
+            val fast = preferFast && Build.VERSION.SDK_INT>=29 && encoder.codecInfo.isHardwareAccelerated &&
+                runCatching { encoder.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    .videoCapabilities!!.areSizeAndRateSupported(x,y,60.0) }.getOrDefault(false)
+            val fps=if(fast)60 else 30
+            targetRate=if(fast)5_000_000 else 3_500_000
+            bitrate=targetRate
+            lastRateChange=SystemClock.elapsedRealtime()
             val format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,x,y).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE,3_500_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE,30)
+                setInteger(MediaFormat.KEY_BIT_RATE,bitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE,fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
                 setInteger(MediaFormat.KEY_PRIORITY,0)
                 if(Build.VERSION.SDK_INT>=29) {
-                    setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,30f)
+                    setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,fps.toFloat())
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
                 }
             }
-            val encoder=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec=encoder
             encoder.setCallback(callback,handler)
-            encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
-            surface=encoder.createInputSurface()
-            encoder.start()
+            try {
+                if (fast) format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,250000L)
+                encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+                surface=encoder.createInputSurface()
+                encoder.start()
+            } catch (failure: Exception) {
+                if (!fast) throw failure
+                width=0
+                configure(w,h,false)
+                return
+            }
             val dpi=resources.displayMetrics.densityDpi
             if(display==null) {
                 display=requireNotNull(projection!!.createVirtualDisplay("TouchBridge",x,y,dpi,
@@ -144,14 +162,27 @@ class ProjectionService : Service() {
                 val key=info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME!=0
                 if(!resync || key){
                     val buf=c.getOutputBuffer(i)?:return
-                    val data=ByteArray(info.size)
-                    buf.get(data)
-                    resync=!link.video(key,if(key)header+data else data)
+                    val prefix=if(key)header.size else 0
+                    val data=ByteArray(prefix+info.size)
+                    if(key)header.copyInto(data)
+                    buf.get(data,prefix,info.size)
+                    resync=!link.video(key,data)
                 }
                 val now=SystemClock.elapsedRealtime()
-                if(resync && now-lastSync>200){
+                // Lower the bitrate on congestion. Recover gradually once acknowledgments catch up.
+                val next=when {
+                    resync && now-lastRateChange>=400 -> max(1_000_000,bitrate*3/4)
+                    !resync && now-lastRateChange>=4000 -> min(targetRate,bitrate+250_000)
+                    else -> bitrate
+                }
+                if(next!=bitrate){
+                    lastRateChange=now
+                    runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,next) }) }
+                        .onSuccess { bitrate=next }
+                }
+                if(resync && link.hasRoom() && now-lastSync>=60){
                     lastSync=now
-                    c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0) })
+                    runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0) }) }
                 }
             }catch(_:Exception){fail()}
             finally { runCatching { c.releaseOutputBuffer(i,false) } }

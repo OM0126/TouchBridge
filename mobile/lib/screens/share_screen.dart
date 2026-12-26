@@ -1,3 +1,5 @@
+import '../core/network/local_link.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -139,6 +141,59 @@ class _ShareScreenState extends State<ShareScreen> {
     });
   }
 
+  Future<void> direct() async {
+    String value = '';
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Computer address'),
+        content: TextField(
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(hintText: 'Local IPv4 address'),
+          onChanged: (s) => value = s.trim(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, value),
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || address == null) return;
+    if (!privateAddress(address)) {
+      setState(
+        () => message = 'Enter the local address shown on the computer.',
+      );
+      return;
+    }
+    _closeScan();
+    final id = generation;
+    setState(() {
+      phase = 'connecting';
+      name = address;
+      message = '';
+    });
+    try {
+      final pin = await certificatePin(address);
+      if (!mounted || id != generation) return;
+      computers[address] = Computer(address, pin);
+      await connect(address);
+    } on Exception {
+      if (mounted && id == generation) {
+        setState(() {
+          phase = 'idle';
+          message = 'Computer unreachable. On a hotspot or guest network, devices may be isolated.';
+        });
+      }
+    }
+  }
+
   Future<void> connect(String ip) async {
     _closeScan();
     final pc = computers[ip]!;
@@ -152,6 +207,7 @@ class _ShareScreenState extends State<ShareScreen> {
   }
 
   Future<void> stop() async {
+    _closeScan();
     await channel.invokeMethod<void>('stop');
     if (mounted) {
       setState(() {
@@ -236,6 +292,10 @@ class _ShareScreenState extends State<ShareScreen> {
                       onPressed: _scan,
                       child: const Text('Search again'),
                     ),
+                  TextButton(
+                    onPressed: direct,
+                    child: const Text('Enter computer address'),
+                  ),
                 ] else ...[
                   if (code.isNotEmpty && !active)
                     Text(

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/releases.dart';
+import 'local_mouse.dart';
 import 'mouse_screen.dart';
 import 'share_screen.dart';
 
@@ -19,6 +21,7 @@ class _StartScreenState extends State<StartScreen> {
   @override
   void initState() {
     super.initState();
+    if (Platform.isIOS) return;
     unawaited(
       checkUpdates().then((value) {
         if (mounted && value != null) setState(() => update = value);
@@ -133,16 +136,18 @@ class _StartScreenState extends State<StartScreen> {
                   option(
                     Icons.mouse_outlined,
                     'Mouse',
-                    'Bluetooth trackpad',
-                    const MouseScreen(),
+                    Platform.isIOS ? 'Wi-Fi trackpad' : 'Bluetooth trackpad',
+                    Platform.isIOS ? const LocalMouse() : const MouseScreen(),
                     true,
                   ),
                   const SizedBox(height: 14),
                   option(
                     Icons.cast_rounded,
                     'Share screen',
-                    'Same Wi-Fi as your PC',
-                    const ShareScreen(),
+                    Platform.isIOS
+                        ? 'AirPlay mirroring'
+                        : 'Same Wi-Fi as your PC',
+                    Platform.isIOS ? const AirPlayGuide() : const ShareScreen(),
                     false,
                   ),
                   if (update != null) ...[
@@ -164,4 +169,37 @@ class _StartScreenState extends State<StartScreen> {
       ),
     );
   }
+}
+
+class AirPlayGuide extends StatelessWidget {
+  const AirPlayGuide({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Share screen')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(28),
+        children: [
+          const Icon(Icons.airplay, size: 56),
+          const SizedBox(height: 28),
+          Text(
+            'Mirror with AirPlay',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            '1. Join the same Wi-Fi. On Ubuntu, select iPhone mirroring in TouchBridge. On Mac, enable AirPlay Receiver. Windows needs a separate AirPlay receiver.',
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            '2. Swipe down from the top-right corner to open Control Center. Tap Screen Mirroring and select your computer.',
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            '3. Enter the code shown on the computer. Use Stop Mirroring in Control Center to finish.',
+          ),
+        ],
+      ),
+    ),
+  );
 }

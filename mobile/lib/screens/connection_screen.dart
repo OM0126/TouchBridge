@@ -1,3 +1,5 @@
+import 'local_mouse.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 class ConnectionScreen extends StatelessWidget {
@@ -37,7 +39,21 @@ class ConnectionScreen extends StatelessWidget {
     };
     return Scaffold(
       appBar: Navigator.canPop(context)
-          ? AppBar(title: const Text('Mouse'))
+          ? AppBar(
+              title: const Text('Mouse'),
+              actions: [
+                if (!busy)
+                  TextButton(
+                    onPressed: () => Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LocalMouse(),
+                      ),
+                    ),
+                    child: const Text('Wi-Fi mouse'),
+                  ),
+              ],
+            )
           : null,
       body: SafeArea(
         child: Center(

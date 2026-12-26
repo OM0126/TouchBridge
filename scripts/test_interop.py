@@ -17,11 +17,14 @@ async def main() -> None:
     )
     try:
         async with asyncio.timeout(15):
+            # Start timing heartbeats only after Dart has compiled the harness.
+            assert await process.stdout.readline() == b"started\n"
             await exchange(process.stdout, process.stdin, c)
             process.stdin.close()
             assert await process.wait() == 0
         assert list(c.events) == [
-            ("move", 2, 3),
+            ("move", 0, 1),
+            ("move", 2, 2),
             ("button", "left", True),
             ("button", "left", False),
             ("button", "left", True),

@@ -95,6 +95,24 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 toggle('tap', 'Tap to click'),
                 toggle('natural', 'Natural scrolling'),
+                toggle('momentum', 'Momentum scrolling'),
+                const Text('Scroll speed'),
+                Slider(
+                  value: p['wheel'] as double,
+                  min: .5,
+                  max: 7,
+                  onChanged: (v) => edit.update('wheel', v),
+                ),
+                Text('Tap duration · ${(p["tapMs"] as double).round()} ms'),
+                Slider(
+                  value: p['tapMs'] as double,
+                  min: 100,
+                  max: 400,
+                  divisions: 30,
+                  onChanged: (v) => edit.update('tapMs', v),
+                ),
+                toggle('smartZoom', 'Two-finger double-tap zoom'),
+                toggle('four', 'Four-finger gestures'),
                 toggle('acceleration', 'Pointer acceleration'),
                 toggle('pinch', 'Pinch to zoom'),
                 toggle('swipes', 'Three-finger gestures'),
@@ -103,7 +121,7 @@ class SettingsScreen extends ConsumerWidget {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    'Tap with two fingers to right-click. Slide them to scroll. Tap, then hold and move to drag. Zoom and workspace gestures depend on your computer and app.',
+                    'Tap two fingers to right-click. Slide them to scroll. Tap, hold the second touch and move to drag. Swipe four fingers to switch workspaces, pinch for overview or spread for the desktop. Shortcuts vary by computer.',
                   ),
                 ),
               ],

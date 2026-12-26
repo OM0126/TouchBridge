@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +11,14 @@ class TrackpadScreen extends StatefulWidget {
   final Bridge bridge;
   final Map<String, Object> prefs;
   final VoidCallback settings;
-  const TrackpadScreen(this.bridge, this.prefs, this.settings, {super.key});
+  final bool wifi;
+  const TrackpadScreen(
+    this.bridge,
+    this.prefs,
+    this.settings, {
+    this.wifi = false,
+    super.key,
+  });
   @override
   State<TrackpadScreen> createState() => _Pad();
 }
@@ -19,6 +28,7 @@ class _Pad extends State<TrackpadScreen> {
   @override
   void initState() {
     super.initState();
+    _refresh(true);
     _configure();
   }
 
@@ -28,6 +38,14 @@ class _Pad extends State<TrackpadScreen> {
     if (old.prefs != widget.prefs || old.bridge != widget.bridge) {
       engine.cancel();
       _configure();
+    }
+  }
+
+  void _refresh(bool enabled) {
+    if (Platform.isAndroid) {
+      const MethodChannel('touchbridge/bluetooth')
+          .invokeMethod<void>('refresh', enabled)
+          .catchError((Object _) {});
     }
   }
 
@@ -55,12 +73,16 @@ class _Pad extends State<TrackpadScreen> {
       threeDrag: p['swipes'] == true && p['threeDrag'] == true,
       swipes: p['swipes'] == true,
       pinch: p['pinch'] == true,
+      momentum: p['momentum'] == true,
+      smartZoom: p['smartZoom'] == true,
+      four: p['four'] == true,
     );
   }
 
   @override
   void dispose() {
     engine.cancel();
+    _refresh(false);
     super.dispose();
   }
 
@@ -123,7 +145,9 @@ class _Pad extends State<TrackpadScreen> {
                     left: 22,
                     child: IgnorePointer(
                       child: Icon(
-                        Icons.bluetooth_connected,
+                        widget.wifi
+                            ? Icons.wifi_rounded
+                            : Icons.bluetooth_connected,
                         semanticLabel: 'Connected',
                         size: 17,
                         color: ink.withValues(alpha: .53),

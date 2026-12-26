@@ -6,6 +6,7 @@ import 'package:touchbridge/core/network/bridge.dart';
 
 Future<void> main() async {
   final link = Bridge(write: stdout.writeln);
+  stdout.writeln("started");
   await for (final line
       in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
     final first = !link.connected;

@@ -26,12 +26,14 @@ jobs:
           [[ "$TAG" =~ ^preview-[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish |
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish==$sha'
-          for workflow in desktop-ci.yml native.yml; do
+          for workflow in desktop-ci.yml native.yml ios.yml; do
             run=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --event push --branch main --status success --json databaseId --jq '.[0].databaseId')
             [[ "$run" =~ ^[0-9]+$ ]]
             gh run download "$run" --dir builds
           done
           mkdir ready
+          cp builds/iphone-unsigned/touchbridge-iphone-unsigned.ipa ready/
+          unzip -tq ready/touchbridge-iphone-unsigned.ipa
           cp builds/ubuntu-amd64/touchbridge-ubuntu-amd64.deb ready/
           for target in windows-x64 macos-arm64 macos-x64; do
             zip="builds/$target/touchbridge-$target.zip"
@@ -40,10 +42,10 @@ jobs:
           done
           dpkg-deb --info ready/*.deb
           gh release download "$TAG" --pattern touchbridge-android-debug.apk --dir ready
-          (cd ready && sha256sum *.apk *.deb *.zip > SHA256SUMS && cat SHA256SUMS)
+          (cd ready && sha256sum *.apk *.ipa *.deb *.zip > SHA256SUMS && cat SHA256SUMS)
       - name: Attach files to draft without publishing
         run: |
           set -euo pipefail
           gh release view "$TAG" --json isDraft,targetCommitish |
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
-          gh release upload "$TAG" ready/*.deb ready/*.zip ready/SHA256SUMS
+          gh release upload "$TAG" ready/*.deb ready/*.ipa ready/*.zip ready/SHA256SUMS

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.0 preview
+
+- Send pointer motion immediately, combine bursts and add adjustable momentum, four-finger gestures and double-tap zoom.
+- Add a Flutter iPhone device build for personal signing and optional Wi-Fi mouse on Android.
+- Add Ubuntu iPhone mirroring, manual screen connection, adaptive video bitrate and up to 60 fps on capable Android hardware.
+
 ## 0.3.0 preview
 
 - Choose Mouse or Share screen at launch.

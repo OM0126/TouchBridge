@@ -13,3 +13,9 @@ The desktop listens on IPv4 port 39634 for UDP discovery and TCP with TLS. Andro
 Android checks the TLS certificate against the discovery fingerprint. Compare the six displayed digits before approving. Both apps derive them from the certificate fingerprint and fresh random values from both ends. The desktop only replies Y after explicit approval. This session never opens the mouse controller.
 
 Each media packet has one type byte and a four-byte big-endian length. K and V mark H.264 keyframes and dependent frames up to one MiB. A carries up to 1920 bytes of signed little-endian mono audio. P has no payload. V acknowledges video decode and P answers a keepalive. Closing either end stops sharing. No media server is required.
+
+## Wi-Fi mouse in 0.4.0
+
+The receiver accepts the TBM4 greeting only during an explicit two-minute invitation. The phone retrieves the temporary certificate fingerprint, pins it on the data connection and exchanges fresh random values for the six-digit code. Check both displays. One connection consumes the invitation. After approval the existing ordered mouse messages run over TLS. The screen greeting TB03 cannot request mouse input.
+
+Manual Android screen connections use the same certificate check when broadcast discovery fails. A direct address cannot overcome a network that isolates devices. iPhone mirroring uses AirPlay separately.

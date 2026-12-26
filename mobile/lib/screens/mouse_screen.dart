@@ -132,7 +132,7 @@ class _Home extends ConsumerState<MouseScreen> with WidgetsBindingObserver {
       target = id;
     });
     final bridge = link = Bridge(
-      write: (raw) => bluetooth.invokeMethod<void>('write', raw),
+      transport: (raw) => bluetooth.invokeMethod<void>('write', raw),
       lost: () => _stop('failed'),
     );
     _timeout(90);

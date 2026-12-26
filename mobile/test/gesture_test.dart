@@ -153,4 +153,51 @@ void main() {
     g.up(3, 100);
     expect(events.single, {'type': 'workspace', 'direction': 'up'});
   });
+
+  testWidgets("inertial wheel stops on new touch and cancel", (t) async {
+    g = GestureEngine(events.add, momentum: true);
+    down(1, 0);
+    down(2, 0);
+    g.move(1, const Offset(20, 24), 16);
+    g.move(2, const Offset(40, 24), 17);
+    g.up(1, 21);
+    g.up(2, 24);
+    final n = events.length;
+    await t.pump(const Duration(milliseconds: 30));
+    expect(events.length, greaterThan(n));
+    down(3, 55);
+    final stopped = events.length;
+    await t.pump(const Duration(milliseconds: 60));
+    expect(events, hasLength(stopped));
+    g.cancel();
+  });
+  testWidgets("optional two-finger double tap zoom avoids right-click", (
+    t,
+  ) async {
+    g = GestureEngine(events.add, smartZoom: true);
+    for (final ms in [0, 100]) {
+      down(1, ms);
+      down(2, ms + 3);
+      g.up(1, ms + 40);
+      g.up(2, ms + 43);
+      await t.pump(const Duration(milliseconds: 95));
+    }
+    expect(events.single['type'], 'zoom');
+    g.cancel();
+  });
+  test(
+    'four finger swipe switches workspace with three finger drag enabled',
+    () {
+      g = GestureEngine(events.add, four: true, threeDrag: true);
+      for (var id = 1; id <= 4; id++) {
+        down(id, id);
+      }
+      for (int step = 1; step <= 8; step++) {
+        for (int id = 1; id <= 4; id++) {
+          g.move(id, Offset(id * 20.0, step * -9.0), step * 10 + id);
+        }
+      }
+      expect(events.single, {'type': 'workspace', 'direction': 'up'});
+    },
+  );
 }

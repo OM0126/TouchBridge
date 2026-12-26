@@ -143,3 +143,72 @@ def test_update_selection_and_digest(tmp_path, monkeypatch):
     assert update.download(item, tmp_path).read_bytes() == b"example"
     with pytest.raises(ValueError):
         update.download(("v0.4.1", "0.4.1", "0" * 64), tmp_path)
+
+
+@pytest.mark.parametrize("invite,allow", [(False, False), (True, False), (True, True)])
+def test_wifi_mouse_session(monkeypatch, invite, allow):
+    from touchbridge.controllers.mock_controller import MockController
+
+    monkeypatch.setattr(screen, "local", lambda ip: ip == "127.0.0.1")
+
+    async def run():
+        window = Mock()
+        window.busy.return_value = False
+        window.approve_mouse = AsyncMock(return_value=allow)
+        controller = MockController()
+        window.local_input = AsyncMock(return_value=controller)
+        server = screen.ScreenReceiver(window)
+        await server.start("127.0.0.1", 0)
+        if invite:
+            server.mouse_until = asyncio.get_running_loop().time() + 30
+        try:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            reader, writer = await asyncio.open_connection(
+                *server.server.sockets[0].getsockname(), ssl=ctx
+            )
+            nonce = bytes(range(16))
+            writer.write(b"TBM4" + nonce)
+            if invite:
+                challenge = await reader.readexactly(16)
+                assert server.mouse_until == 0
+                if allow:
+                    msg = json.loads(await reader.readline())
+                    assert msg["type"] == "ready"
+                    writer.write(
+                        (
+                            json.dumps(
+                                {
+                                    "version": 1,
+                                    "type": "button_down",
+                                    "nonce": msg["nonce"],
+                                    "sequence": 1,
+                                    "button": "left",
+                                }
+                            )
+                            + "\n"
+                        ).encode()
+                    )
+                    writer.write(b'{"version":1,"type":"disconnect"}\n')
+                assert await reader.read() == b""
+                window.approve_mouse.assert_awaited_once_with(
+                    screen.match_code(server.pin, nonce, challenge)
+                )
+            else:
+                assert await reader.read() == b""
+                window.approve_mouse.assert_not_called()
+            writer.close()
+            await writer.wait_closed()
+            if allow:
+                assert list(controller.events) == [
+                    ("button", "left", True),
+                    ("button", "left", False),
+                ]
+            else:
+                window.local_input.assert_not_called()
+            window.viewer.assert_not_called()
+        finally:
+            await server.close()
+
+    asyncio.run(asyncio.wait_for(run(), 5))

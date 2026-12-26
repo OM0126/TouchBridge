@@ -18,6 +18,9 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from .protocol import Refused
+from .stream import exchange
+
 PORT = 39634
 NETWORKS = tuple(
     ipaddress.ip_network(cidr)
@@ -99,6 +102,7 @@ class ScreenReceiver(asyncio.DatagramProtocol):
         self.pin = b""
         self.next_offer = 0.0
         self.closed = False
+        self.mouse_until = 0.0
 
     async def start(self, host="0.0.0.0", port=PORT):
         context, self.pin = await asyncio.to_thread(identity)
@@ -130,7 +134,15 @@ class ScreenReceiver(asyncio.DatagramProtocol):
             ):
                 return
             hello = await asyncio.wait_for(reader.readexactly(20), 4)
-            if self.closed or self.task or hello[:4] != b"TB03" or self.window.busy():
+            mouse = hello[:4] == b"TBM4"
+            if mouse and asyncio.get_running_loop().time() >= self.mouse_until:
+                return
+            if (
+                self.closed
+                or self.task
+                or hello[:4] not in (b"TB03", b"TBM4")
+                or self.window.busy()
+            ):
                 return
             self.task = asyncio.current_task()
             self.next_offer = now + 2
@@ -138,7 +150,11 @@ class ScreenReceiver(asyncio.DatagramProtocol):
             writer.write(challenge)
             await writer.drain()
             code = match_code(self.pin, hello[4:], challenge)
-            approval = asyncio.create_task(self.window.approve_screen(code))
+            if mouse:
+                self.mouse_until = 0.0
+            approval = asyncio.create_task(
+                self.window.approve_mouse(code) if mouse else self.window.approve_screen(code)
+            )
             # Withdraw a pending prompt if the phone cancels before approval.
             lost = asyncio.create_task(reader.read(1))
             try:
@@ -149,11 +165,16 @@ class ScreenReceiver(asyncio.DatagramProtocol):
                 for task in (lost, approval):
                     task.cancel()
                 await asyncio.gather(lost, approval, return_exceptions=True)
+            if mouse:
+                controller = await self.window.local_input()
+                if controller is not None:
+                    await exchange(reader, writer, controller)
+                return
             viewer = self.window.viewer()
             writer.write(b"Y")
             await writer.drain()
             await play(reader, writer, viewer)
-        except (ValueError, OSError, EOFError, TimeoutError):
+        except (ValueError, OSError, EOFError, TimeoutError, Refused):
             pass
         finally:
             writer.close()

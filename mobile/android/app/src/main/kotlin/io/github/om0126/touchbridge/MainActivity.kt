@@ -34,7 +34,8 @@ class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private var pairing: BluetoothDevice? = null
     private var socket: BluetoothSocket? = null
-    private var queue: ArrayBlockingQueue<String>? = null
+    private data class Send(val text: String, val result: MethodChannel.Result?)
+    private var queue: ArrayBlockingQueue<Send>? = null
     private var scanning = false
     private var generation = 0
     private val permissions get() = if (Build.VERSION.SDK_INT >= 31)
@@ -83,6 +84,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun refreshRate(active: Boolean) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val panel = display ?: return
+        val mode = panel.mode
+        val peak = panel.supportedModes.filter {
+            it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight &&
+                it.refreshRate <= 120.5f
+        }.maxOfOrNull { it.refreshRate } ?: 0f
+        window.attributes = window.attributes.apply {
+            preferredRefreshRate = if(active) peak else 0f
+        }
+    }
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "touchbridge/bluetooth")
@@ -106,6 +120,7 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "refresh" -> { refreshRate(call.arguments == true); result.success(null) }
                     "scan" -> {
                         if (!granted()) {
                             if (pending != null) result.success("denied")
@@ -139,8 +154,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "write" -> {
                         val data = call.arguments as String
-                        if (queue?.offer(data) != true) fail()
-                        result.success(null)
+                        if (queue?.offer(Send(data, result)) != true) {
+                            result.error("closed", "Bluetooth queue unavailable", null)
+                            fail()
+                        }
                     }
                     "close" -> { disconnect(); result.success(null) }
                     else -> result.notImplemented()
@@ -175,7 +192,7 @@ class MainActivity : FlutterActivity() {
         val link = try { device.createRfcommSocketToServiceRecord(service) }
                    catch (_: Exception) { fail(); return }
         socket = link
-        val outgoing = ArrayBlockingQueue<String>(12)
+        val outgoing = ArrayBlockingQueue<Send>(8)
         queue = outgoing
         thread(name = "TouchBridge read") {
             try {
@@ -186,8 +203,14 @@ class MainActivity : FlutterActivity() {
                         val output = link.outputStream
                         while (true) {
                             val frame = outgoing.take()
-                            if (frame.isEmpty()) break
-                            output.write((frame + "\n").toByteArray(Charsets.US_ASCII))
+                            if (frame.result == null) break
+                            try {
+                                output.write((frame.text + "\n").toByteArray(Charsets.US_ASCII))
+                                main.post { frame.result.success(null) }
+                            } catch (e: IOException) {
+                                main.post { frame.result.error("closed", "Bluetooth link lost", null) }
+                                throw e
+                            }
                         }
                     } catch (_: IOException) {
                         main.post { if (generation == current) fail() }
@@ -228,7 +251,13 @@ class MainActivity : FlutterActivity() {
         pairing = null
         if (scanning && granted()) runCatching { adapter?.cancelDiscovery() }
         scanning = false
-        queue?.apply { clear(); offer("") }
+        queue?.apply {
+            while (true) {
+                val frame = poll() ?: break
+                frame.result?.error("closed", "Bluetooth disconnected", null)
+            }
+            offer(Send("", null))
+        }
         queue = null
         runCatching { socket?.close() }
         socket = null
