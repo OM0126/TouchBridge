@@ -6,6 +6,10 @@ on:
         description: Existing draft preview tag
         required: true
         type: string
+      defer_apple_silicon:
+        description: Stage without Apple Silicon if hosted runners are unavailable
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: write
@@ -18,27 +22,42 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
+      DEFER_ARM: ${{ inputs.defer_apple_silicon }}
     steps:
-      - name: Check draft and download successful builds for this commit
+      - name: Check draft and download successful builds for its source commit
         shell: bash
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^preview-[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish==$sha'
-          for workflow in desktop-ci.yml native.yml ios.yml; do
-            run=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --event push --branch main --status success --json databaseId --jq '.[0].databaseId')
+          sha=$(gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish |
+            jq -er 'select(.isDraft and .isPrerelease) | .targetCommitish')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          # A staging-only fix can reuse the original, unchanged app builds.
+          if [[ "$sha" != "$GITHUB_SHA" ]]; then
+            gh api "repos/$GH_REPO/compare/$sha...$GITHUB_SHA" |
+              jq -e '.status == "ahead" and [.files[].filename] == [".github/workflows/stage-preview.yml"]'
+          fi
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          for workflow in desktop-ci.yml ios.yml; do
+            run=$(gh run list --workflow "$workflow" --commit "$sha" --event push --branch main --status success --json databaseId --jq '.[0].databaseId')
             [[ "$run" =~ ^[0-9]+$ ]]
             gh run download "$run" --dir builds
           done
+          native=$(gh run list --workflow native.yml --commit "$sha" --event push --branch main --json databaseId --jq '.[0].databaseId')
+          [[ "$native" =~ ^[0-9]+$ ]]
+          jobs=$(gh run view "$native" --json jobs)
           mkdir ready
           cp builds/iphone-unsigned/touchbridge-iphone-unsigned.ipa ready/
           unzip -tq ready/touchbridge-iphone-unsigned.ipa
           cp builds/ubuntu-amd64/touchbridge-ubuntu-amd64.deb ready/
           for target in windows-x64 macos-arm64 macos-x64; do
-            zip="builds/$target/touchbridge-$target.zip"
-            unzip -tq "$zip"
-            cp "$zip" ready/
+            if ! jq -e --arg suffix ", $target)" 'any(.jobs[]; (.name | endswith($suffix)) and .conclusion=="success")' <<< "$jobs"; then
+              [[ "$target" == macos-arm64 && "$DEFER_ARM" == true ]] || exit 1
+              echo "::warning::Apple Silicon is pending and excluded from this draft"
+              continue
+            fi
+            gh run download "$native" --name "$target" --dir ready
+            unzip -tq "ready/touchbridge-$target.zip"
           done
           dpkg-deb --info ready/*.deb
           gh release download "$TAG" --pattern touchbridge-android-debug.apk --dir ready
@@ -46,6 +65,6 @@ jobs:
       - name: Attach files to draft without publishing
         run: |
           set -euo pipefail
-          gh release view "$TAG" --json isDraft,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
+          gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish |
+            jq -e --arg sha "$SOURCE_SHA" '.isDraft and .isPrerelease and .targetCommitish==$sha'
           gh release upload "$TAG" ready/*.deb ready/*.ipa ready/*.zip ready/SHA256SUMS
