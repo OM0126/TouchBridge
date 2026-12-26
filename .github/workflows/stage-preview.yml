@@ -51,12 +51,17 @@ jobs:
           unzip -tq ready/touchbridge-iphone-unsigned.ipa
           cp builds/ubuntu-amd64/touchbridge-ubuntu-amd64.deb ready/
           for target in windows-x64 macos-arm64 macos-x64; do
+            build=$native
             if ! jq -e --arg suffix ", $target)" 'any(.jobs[]; (.name | endswith($suffix)) and .conclusion=="success")' <<< "$jobs"; then
-              [[ "$target" == macos-arm64 && "$DEFER_ARM" == true ]] || exit 1
-              echo "::warning::Apple Silicon is pending and excluded from this draft"
-              continue
+              # A manually retried native workflow must pass for the same commit on main.
+              build=$(gh run list --workflow native.yml --commit "$sha" --event workflow_dispatch --branch main --status success --json databaseId --jq '.[0].databaseId')
+              if [[ ! "$build" =~ ^[0-9]+$ ]]; then
+                [[ "$target" == macos-arm64 && "$DEFER_ARM" == true ]] || exit 1
+                echo "::warning::Apple Silicon is pending and excluded from this draft"
+                continue
+              fi
             fi
-            gh run download "$native" --name "$target" --dir ready
+            gh run download "$build" --name "$target" --dir ready
             unzip -tq "ready/touchbridge-$target.zip"
           done
           dpkg-deb --info ready/*.deb
@@ -65,6 +70,20 @@ jobs:
       - name: Attach files to draft without publishing
         run: |
           set -euo pipefail
-          gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish |
-            jq -e --arg sha "$SOURCE_SHA" '.isDraft and .isPrerelease and .targetCommitish==$sha'
-          gh release upload "$TAG" ready/*.deb ready/*.ipa ready/*.zip ready/SHA256SUMS
+          release_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          draft=$(gh api "repos/$GH_REPO/releases/$release_id")
+          jq -e --arg sha "$SOURCE_SHA" '.draft and .prerelease and .target_commitish==$sha' <<< "$draft"
+          while read -r name; do
+            [[ -f "ready/$name" ]] || exit 1
+          done < <(jq -r '.assets[].name' <<< "$draft")
+          # Resume a partial draft without replacing previously verified binaries.
+          for file in ready/*.deb ready/*.ipa ready/*.zip; do
+            name=$(basename "$file")
+            if jq -e --arg name "$name" 'any(.assets[]; .name==$name)' <<< "$draft"; then
+              digest=sha256:$(sha256sum "$file" | cut -d' ' -f1)
+              jq -e --arg name "$name" --arg hash "$digest" 'any(.assets[]; .name==$name and .digest==$hash)' <<< "$draft"
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done
+          gh release upload "$TAG" ready/SHA256SUMS --clobber
