@@ -1,4 +1,4 @@
-# TouchBridge 0.2.0 preview
+# TouchBridge progress
 
 - [x] Foundation and Linux virtual mouse. Earlier bounded movement test wrote 24 relative counts each way on GNOME Wayland. Visual displacement was unconfirmed.
 - [x] Bluetooth Classic transport. Ubuntu registered the RFCOMM profile with BlueZ through the GUI event loop and removed it without opening an input device.
@@ -9,3 +9,11 @@
 - [ ] Physical Bluetooth pairing and input on Android with each desktop OS. Use the [device checklist](docs/device-checklist.md).
 - [ ] Verify clean installation, desktop shortcuts and reconnection on hardware. Measure latency and review signing before production distribution.
 - [ ] Website deferred until core hardware acceptance.
+
+## 0.3.0 screen sharing and updates
+
+- [x] Separate Mouse and Share screen entry points. Existing Bluetooth input remains separate from LAN video.
+- [x] Android foreground screen capture, bounded H.264 transport, optional playback audio and same-key APK update path.
+- [x] Local discovery, TLS and code confirmation, desktop viewer and update checks.
+- [x] 24 Flutter tests, 71 desktop tests, Dart mouse interoperability and offscreen viewer with 60 generated 720p frames in both orientations. APK signature and alignment checked. Ubuntu package built and apt upgrade simulated.
+- [ ] Physical phone tests, latency measurement and full installation of a future update. See [hardware acceptance](docs/device-checklist.md).

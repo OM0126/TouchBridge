@@ -16,6 +16,8 @@ args = [
     "--onedir",
     "--name",
     "TouchBridge",
+    "--collect-all",
+    "av",
     "--collect-data",
     "touchbridge",
     "--hidden-import",

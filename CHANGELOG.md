@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.0 preview
+
+- Choose Mouse or Share screen at launch.
+- Mirror Android over local Wi-Fi with optional media audio, rotation and a full-screen desktop viewer.
+- Check for updates at startup, verify downloads and open the system installer or archive utility.
+
 ## 0.2.0 Bluetooth preview
 
 - Replaced network setup with a Bluetooth computer list and per-session approval.

@@ -4,12 +4,15 @@ import asyncio
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..controllers.base_controller import InputController
 from ..controllers.mock_controller import MockController
+from ..network.screen import ScreenReceiver
+from ..services import update
+from .viewer import Viewer
 
 LINUX = sys.platform.startswith("linux")
 
@@ -33,6 +36,10 @@ class MainWindow(QWidget):
     def __init__(self, mock: bool = False):
         super().__init__()
         self.mock = mock
+        self.screen = None
+        self.video = None
+        self.update_task = None
+        self.release = None
         self.done = asyncio.Event()
         self.receiver = self.controller = self.decision = self.operation = None
         self.name = "TouchBridge"
@@ -80,6 +87,11 @@ class MainWindow(QWidget):
         row.addWidget(self.reject, 1)
         row.addWidget(self.button, 1)
         layout.addLayout(row)
+        self.update_button = QPushButton()
+        self.update_button.setObjectName("secondary")
+        self.update_button.hide()
+        self.update_button.clicked.connect(self.install_update)
+        layout.addWidget(self.update_button)
         self.display("TouchBridge", "Starting Bluetooth…")
 
     def display(self, title: str, detail: str, button: str = "", action=None) -> None:
@@ -94,12 +106,82 @@ class MainWindow(QWidget):
         if not self.operation or self.operation.done():
             self.operation = asyncio.create_task(fn())
 
+    async def check_update(self):
+        try:
+            self.release = await asyncio.to_thread(update.check)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return
+        if self.release and not self.done.is_set():
+            self.update_button.setText(f"Update available · {self.release[1]}")
+            self.update_button.show()
+
+    def install_update(self):
+        self.update_button.setDisabled(True)
+        self.update_button.setText("Downloading update…")
+        self.update_task = asyncio.create_task(self.download_update())
+
+    async def download_update(self):
+        try:
+            directory = Path(
+                QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+            )
+            directory.mkdir(parents=True, exist_ok=True)
+            path = await asyncio.to_thread(update.download, self.release, directory)
+            if not self.done.is_set():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+                self.update_button.setText("Update saved in Downloads")
+        except (OSError, ValueError):
+            self.update_button.setText("Retry update")
+            self.update_button.setDisabled(False)
+
+    def busy(self):
+        return (
+            self.done.is_set()
+            or self.decision is not None
+            or self.controller is not None
+            or (self.receiver and self.receiver.task is not None)
+        )
+
+    async def approve_screen(self, code):
+        if self.busy():
+            return False
+        return await self.ask(
+            code, "Share a phone screen here? Only allow if this code matches your phone."
+        )
+
+    def viewer(self):
+        self.video = Viewer(self.screen.drop)
+        self.display(
+            "Screen sharing",
+            "Start sharing on your phone. Double-click the video for full screen.",
+            "Stop sharing",
+            self.screen.drop,
+        )
+        return self.video
+
+    def screen_ended(self):
+        if self.video:
+            self.video.stop = None
+            self.video.close()
+            self.video.deleteLater()
+            self.video = None
+        self.idle()
+
     async def start(self) -> None:
         self.display("TouchBridge", "Starting Bluetooth…")
         if self.mock:
             self.name = "Demo computer"
             self.idle()
             return
+        if self.update_task is None:
+            self.update_task = asyncio.create_task(self.check_update())
+        if not self.screen:
+            self.screen = ScreenReceiver(self)
+            try:
+                await self.screen.start()
+            except (OSError, ValueError):
+                await self.screen.close()
+                self.screen = None
         try:
             await bluetooth_permission()
             if LINUX:
@@ -112,12 +194,7 @@ class MainWindow(QWidget):
             if self.receiver:
                 await self.receiver.close()
                 self.receiver = None
-            self.display(
-                "Bluetooth unavailable",
-                "Turn on Bluetooth and allow TouchBridge to use it.",
-                "Try again",
-                lambda: self.schedule(self.start),
-            )
+            self.idle()
             return
         if LINUX:
             await self.show_radio()
@@ -125,12 +202,33 @@ class MainWindow(QWidget):
             self.idle()
 
     def idle(self, message: str = "") -> None:
-        if self.done.is_set() or self.decision is not None or self.controller:
+        if (
+            self.done.is_set()
+            or self.decision is not None
+            or self.controller
+            or (self.screen and self.screen.task)
+        ):
             return
+        if not self.receiver and not self.mock:
+            self.display(
+                self.screen.name if self.screen else "TouchBridge",
+                "Screen sharing is ready on the same Wi-Fi. Turn on Bluetooth to use Mouse."
+                if self.screen
+                else "Check your network and Bluetooth settings.",
+                "Retry Bluetooth" if self.screen else "Try again",
+                lambda: self.schedule(self.start),
+            )
+            return
+        if self.screen:
+            self.screen.name = self.name[:64]
+        hint = (
+            "Choose Mouse or Share screen on your phone and tap this computer."
+            if self.screen or self.mock
+            else "Mouse is ready. Screen sharing unavailable. Restart the app to retry."
+        )
         if LINUX:
-            hint = "Open TouchBridge on your phone and tap this computer."
             if self.timer.isActive():
-                self.display(self.name, message or hint + " Visible for up to two minutes.")
+                self.display(self.name, message or hint + " Bluetooth visible for two minutes.")
             else:
                 self.display(
                     self.name,
@@ -146,8 +244,7 @@ class MainWindow(QWidget):
             )
             self.display(
                 self.name,
-                message
-                or "Tap this computer on your phone. For first pairing, open Bluetooth settings.",
+                message or hint + " For first pairing, open Bluetooth settings.",
                 "Bluetooth settings",
                 lambda: QDesktopServices.openUrl(QUrl(url)),
             )
@@ -194,29 +291,32 @@ class MainWindow(QWidget):
             pending.add_done_callback(discard)
             raise
 
-    async def connected(self, name: str, peer: str) -> InputController | None:
-        self.timer.stop()
-        loop = asyncio.get_running_loop()
-        if self.done.is_set() or loop.time() < self.block_until:
-            return None
-        self.decision = loop.create_future()
-        self.display(
-            name[:48],
-            "Allow this phone to control your pointer and use trackpad gestures?",
-            "Allow",
-            lambda: self.decide(True),
-        )
+    async def ask(self, title, message):
+        self.decision = asyncio.get_running_loop().create_future()
+        self.display(title, message, "Allow", lambda: self.decide(True))
         self.showNormal()
         self.raise_()
         self.activateWindow()
         self.reject.setFocus()
         try:
-            if not await asyncio.wait_for(self.decision, 45):
-                return None
+            return await asyncio.wait_for(self.decision, 45)
         except TimeoutError:
-            return None
+            return False
         finally:
             self.decision = None
+
+    async def connected(self, name: str, peer: str) -> InputController | None:
+        self.timer.stop()
+        if (
+            self.done.is_set()
+            or asyncio.get_running_loop().time() < self.block_until
+            or (self.screen and self.screen.task)
+        ):
+            return None
+        if not await self.ask(
+            name[:48], "Allow this phone to control your pointer and use trackpad gestures?"
+        ):
+            return None
         self.display(name[:48], "Waiting for input permission…")
         try:
             self.controller = await self.open_input()
@@ -252,6 +352,11 @@ class MainWindow(QWidget):
         if self.operation and not self.operation.done():
             self.operation.cancel()
             await asyncio.gather(self.operation, return_exceptions=True)
+        if self.update_task:
+            self.update_task.cancel()
+            await asyncio.gather(self.update_task, return_exceptions=True)
+        if self.screen:
+            await self.screen.close()
         try:
             if self.receiver:
                 await self.receiver.close()

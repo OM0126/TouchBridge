@@ -36,6 +36,9 @@ class ConnectionScreen extends StatelessWidget {
             : 'Tap your computer to connect.',
     };
     return Scaffold(
+      appBar: Navigator.canPop(context)
+          ? AppBar(title: const Text('Mouse'))
+          : null,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -47,22 +50,23 @@ class ConnectionScreen extends StatelessWidget {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(28, 28, 28, 22),
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.crop_landscape_rounded, size: 23),
-                          const SizedBox(width: 9),
-                          const Text(
-                            'TouchBridge',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 17,
-                              letterSpacing: -0.5,
+                      if (!Navigator.canPop(context))
+                        Row(
+                          children: [
+                            const Icon(Icons.crop_landscape_rounded, size: 23),
+                            const SizedBox(width: 9),
+                            const Text(
+                              'TouchBridge',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 17,
+                                letterSpacing: -0.5,
+                              ),
                             ),
-                          ),
-                          const Spacer(),
-                          Icon(Icons.bluetooth, color: secondary, size: 21),
-                        ],
-                      ),
+                            const Spacer(),
+                            Icon(Icons.bluetooth, color: secondary, size: 21),
+                          ],
+                        ),
                       SizedBox(
                         height: MediaQuery.sizeOf(context).height < 500
                             ? 22

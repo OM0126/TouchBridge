@@ -1,0 +1,215 @@
+package io.github.om0126.touchbridge
+
+import android.app.*
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.*
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.*
+import android.view.Surface
+import android.view.WindowManager
+import kotlin.concurrent.thread
+import kotlin.math.max
+import kotlin.math.min
+
+@Suppress("DEPRECATION")
+class ProjectionService : Service() {
+    companion object { @Volatile var owner: ScreenLink? = null }
+    private lateinit var link: ScreenLink
+    private val worker = HandlerThread("TouchBridge H264")
+    private lateinit var handler: Handler
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var codec: MediaCodec? = null
+    private var surface: Surface? = null
+    private var width=0
+    private var height=0
+    private var header=byteArrayOf()
+    private var resync=true
+    private var lastSync=0L
+    @Volatile private var stopping=false
+
+    override fun onBind(intent: Intent?) = null
+    override fun onCreate() {
+        super.onCreate()
+        worker.start()
+        handler = Handler(worker.looper)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val session = owner
+        val consent = intent?.getParcelableExtra<Intent>("consent")
+        if (intent?.action=="stop" || consent==null || session==null || session.closed.get()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        link = session
+        val manager = getSystemService(NotificationManager::class.java)!!
+        if (Build.VERSION.SDK_INT>=26) manager.createNotificationChannel(
+            NotificationChannel("screen","Screen sharing",NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this,1,Intent(this,javaClass).setAction("stop"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val builder = if(Build.VERSION.SDK_INT>=26) Notification.Builder(this,"screen") else Notification.Builder(this)
+        val notification = builder.setSmallIcon(R.drawable.touchbridge)
+            .setContentTitle("TouchBridge is sharing your screen")
+            .setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Stop sharing",stop).build()
+        try {
+            if(Build.VERSION.SDK_INT>=29) startForeground(21,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(21,notification)
+            val capture = getSystemService(MediaProjectionManager::class.java)!!
+                .getMediaProjection(Activity.RESULT_OK,consent)!!
+            projection = capture
+            capture.registerCallback(object: MediaProjection.Callback(){
+                override fun onStop(){ stopSelf() }
+                override fun onCapturedContentResize(w:Int,h:Int){ configure(w,h) }
+            },handler)
+            handler.post {
+                if(stopping)return@post
+                val size=realSize()
+                if(display==null) configure(size.x,size.y)
+                if (display==null || link.closed.get()) return@post
+                link.begin()
+                val audio=intent!!.getBooleanExtra("audio",false)
+                val started=audio && Build.VERSION.SDK_INT>=29 && startAudio(capture)
+                link.emit("active",if(audio && !started)"Audio unavailable. Sharing video only." else "")
+            }
+        } catch (_:Exception) { fail() }
+        return START_NOT_STICKY
+    }
+
+    private fun realSize()=Point().also { getSystemService(WindowManager::class.java)!!.defaultDisplay.getRealSize(it) }
+    override fun onConfigurationChanged(config:Configuration) {
+        super.onConfigurationChanged(config)
+        if(Build.VERSION.SDK_INT<34) handler.post { val p=realSize(); configure(p.x,p.y) }
+    }
+
+    private fun configure(w:Int,h:Int) {
+        if(stopping || w<=0 || h<=0)return
+        val scale=min(1.0,min(1280.0/max(w,h),720.0/min(w,h)))
+        val x=max(64,(w*scale).toInt()/16*16)
+        val y=max(64,(h*scale).toInt()/16*16)
+        if(x==width && y==height)return
+        try {
+            display?.surface=null
+            releaseEncoder()
+            width=x; height=y; header=byteArrayOf(); resync=true
+            val format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,x,y).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE,3_500_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE,30)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+                setInteger(MediaFormat.KEY_PRIORITY,0)
+                if(Build.VERSION.SDK_INT>=29) {
+                    setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,30f)
+                    setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
+                }
+            }
+            val encoder=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec=encoder
+            encoder.setCallback(callback,handler)
+            encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface=encoder.createInputSurface()
+            encoder.start()
+            val dpi=resources.displayMetrics.densityDpi
+            if(display==null) {
+                display=requireNotNull(projection!!.createVirtualDisplay("TouchBridge",x,y,dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,surface,null,handler))
+            } else {
+                display!!.resize(x,y,dpi)
+                display!!.surface=surface
+            }
+        } catch (_:Exception) { fail() }
+    }
+
+    private val callback=object:MediaCodec.Callback(){
+        override fun onInputBufferAvailable(c:MediaCodec,i:Int) {}
+        override fun onError(c:MediaCodec,error:MediaCodec.CodecException){if(c===codec)fail()}
+        override fun onOutputFormatChanged(c:MediaCodec,f:MediaFormat) {
+            if(c!==codec)return
+            header=byteArrayOf()
+            for(key in listOf("csd-0","csd-1")) {
+                val b=f.getByteBuffer(key)?.duplicate()?:continue
+                header+=ByteArray(b.remaining()).also { b.get(it) }
+            }
+        }
+        override fun onOutputBufferAvailable(c:MediaCodec,i:Int,info:MediaCodec.BufferInfo) {
+            if(c!==codec)return
+            try {
+                if(stopping || info.size==0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG!=0)return
+                val key=info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME!=0
+                if(!resync || key){
+                    val buf=c.getOutputBuffer(i)?:return
+                    val data=ByteArray(info.size)
+                    buf.get(data)
+                    resync=!link.video(key,if(key)header+data else data)
+                }
+                val now=SystemClock.elapsedRealtime()
+                if(resync && now-lastSync>200){
+                    lastSync=now
+                    c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0) })
+                }
+            }catch(_:Exception){fail()}
+            finally { runCatching { c.releaseOutputBuffer(i,false) } }
+        }
+    }
+
+    @android.annotation.TargetApi(29)
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startAudio(capture:MediaProjection):Boolean {
+        return runCatching {
+            val config=AudioPlaybackCaptureConfiguration.Builder(capture)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME).build()
+            val format=AudioFormat.Builder().setSampleRate(48000)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+            val record=AudioRecord.Builder().setAudioFormat(format)
+                .setAudioPlaybackCaptureConfig(config).setBufferSizeInBytes(19200).build()
+            try { record.startRecording() } catch(e:Exception){record.release();throw e}
+            thread(name="TouchBridge playback") {
+                try {
+                    val buf=ByteArray(1920)
+                    while(!stopping && !link.closed.get()){
+                        val size=record.read(buf,0,buf.size)
+                        if(size<=0)break
+                        link.audio(buf.copyOf(size))
+                    }
+                }catch(_:Exception){ /* Video can continue alone. */ }
+                finally {runCatching { record.stop() };record.release()}
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun fail(){
+        link.close("Capture unavailable. Try sharing your full screen.")
+        stopSelf()
+    }
+    private fun releaseEncoder(){
+        val old=codec
+        codec=null
+        runCatching{old?.stop()}
+        old?.release()
+        surface?.release()
+        surface=null
+    }
+    override fun onDestroy(){
+        stopping=true
+        if(::link.isInitialized){
+            if(owner===link)owner=null
+            link.close("Sharing stopped.")
+        }
+        handler.post {
+            display?.release()
+            releaseEncoder()
+            projection?.stop()
+            worker.quitSafely()
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+}

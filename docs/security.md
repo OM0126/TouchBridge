@@ -7,3 +7,9 @@ An allowed phone can control the active desktop. The protocol accepts pointer ac
 On Ubuntu, TouchBridge runs as the desktop user. When access is missing it uses a polkit prompt to request a four-second user ACL on a root-only /dev/uinput. During that time other processes under the same account could open it. The helper refuses a custom ACL. Open virtual mouse and gesture devices remain usable until disconnected. Avoid running the application as root or making uinput world writable.
 
 The Android app stores preferences and the last computer address locally. Old 0.1.x configuration may remain on disk after updating. The Bluetooth receiver ignores it. This preview has not had an independent security review.
+
+## Screen and updates
+
+Use a trusted private network. Discovery reveals the computer name and its temporary certificate fingerprint. Discovery itself is unauthenticated. Compare both six-digit codes and reject unexpected prompts. The view-only TLS session is separate from mouse access. Capture starts only after the Android system prompt. Use single-app sharing where available to avoid exposing notifications. Media audio is opt-in and uses Android playback capture.
+
+Both clients contact the project's public GitHub releases API at launch. No screen or pointer data is sent to GitHub. Checksum verification detects transfer errors but relies on the integrity of the release account. Android also checks for a newer version of the same package signed with the installed certificate. The OS controls the final installation. Do not grant installer access for an unexpected prompt.

@@ -1,24 +1,24 @@
 # TouchBridge
 
-Turn an Android phone into a Bluetooth trackpad. Open the computer app, tap the computer name on the phone, then approve the connection. Both devices can be offline.
+Use your Android phone as a **Mouse** over Bluetooth or choose **Share screen** to watch your phone on a computer over local Wi-Fi.
 
-[Download Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.2.0/touchbridge-android-debug.apk) · [Ubuntu 24.04 x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.2.0/touchbridge-ubuntu-amd64.deb) · [Windows, Mac and all downloads](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.2.0)
+[Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.3.0/touchbridge-android-debug.apk) · [Ubuntu 24.04 x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.3.0/touchbridge-ubuntu-amd64.deb) · [Windows, Mac and all downloads](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.3.0)
 
-## Get connected
+## Get started
 
-1. Install **0.2.0 on both devices** and turn on Bluetooth. Close any older receiver.
-2. Open TouchBridge on the computer. On Windows or Mac, open Bluetooth settings for first pairing.
-3. Open TouchBridge on Android. Allow nearby devices, tap the computer name and confirm matching pairing codes if asked.
-4. Select **Allow** on the computer. Approve the system input permission if prompted.
+Install **0.3.0 on both devices**. Close any older receiver and open TouchBridge on the computer. Open the phone app and choose one option.
 
-Move one finger to point. Tap to click, tap with two fingers to right-click, or slide two fingers to scroll. Tap the sliders in the upper right to change the trackpad color, adjust pointer speed or disconnect.
+- **Mouse** — Tap the computer name, pair over Bluetooth and allow input on the computer. Slide one finger to move, tap to click or slide two fingers to scroll. Use the sliders to choose a trackpad color.
+- **Share screen** — Join the same private Wi-Fi. Tap the computer, check the matching six digits and choose **Allow** on the computer. Tap **Start sharing** and confirm the Android prompt. Double-click the video for full screen. Stop from either device.
+
+The apps check for updates on launch. Users on older versions need to install this update manually once. Future downloads are optional and require system confirmation.
 
 [Install and remove](docs/installation.md) · [Gestures](docs/gestures.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Preview limits
 
-Android 7+ and Bluetooth Classic are required. The list can include computers without a running receiver. The Android APK is debug-signed. Ubuntu is packaged for 24.04 amd64. Windows and macOS builds are experimental and lack trusted publisher signatures. Physical phone-to-computer tests are pending. Zoom and workspace gestures use desktop shortcuts, so behavior varies by app, keyboard layout and desktop settings.
+Android 7+ is required. Media audio is optional on Android 10+ for apps that allow it. Protected sports streams and other restricted apps may appear black or silent. The screen sender targets up to 720p at 30 fps. Delay depends on the phone, network and computer. Physical device testing remains pending.
 
-## Development
+The APK uses the preview debug key. Ubuntu is packaged for 24.04 amd64. Windows and macOS builds are experimental and lack trusted publisher signatures. Desktop gesture shortcuts vary by app and OS.
 
-[Architecture](docs/architecture.md) · [Build and test](docs/development.md) · [Protocol](shared/protocol/v1.md) · [Security](docs/security.md) · [Progress](PROGRESS.md)
+[Architecture](docs/architecture.md) · [Build and test](docs/development.md) · [Mouse protocol](shared/protocol/v1.md) · [Security](docs/security.md) · [Progress](PROGRESS.md)

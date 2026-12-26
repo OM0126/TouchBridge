@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private val adapter get() = getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
     private lateinit var channel: MethodChannel
+    private lateinit var sharing: ShareManager
     private var pending: MethodChannel.Result? = null
     private var pairing: BluetoothDevice? = null
     private var socket: BluetoothSocket? = null
@@ -85,6 +86,14 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "touchbridge/bluetooth")
+        val messenger = engine.dartExecutor.binaryMessenger
+        sharing = ShareManager(this, MethodChannel(messenger, "touchbridge/share"))
+        val updates = UpdateInstaller(this)
+        MethodChannel(messenger, "touchbridge/updates").setMethodCallHandler { call, result ->
+            if (call.method == "install") updates.install(call.argument<String>("tag").orEmpty(),
+                call.argument<String>("digest").orEmpty(), result)
+            else result.notImplemented()
+        }
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothDevice.ACTION_NAME_CHANGED)
@@ -154,6 +163,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 72) sharing.afterAudioPermission()
         if (code == 71) {
             pending?.success(if (granted()) runCatching { scan() }.getOrDefault("off") else "denied")
             pending = null
@@ -224,7 +234,13 @@ class MainActivity : FlutterActivity() {
         socket = null
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 73) sharing.afterConsent(resultCode, data)
+    }
+
     override fun onDestroy() {
+        if (::sharing.isInitialized) sharing.destroy()
         disconnect()
         unregisterReceiver(events)
         channel.setMethodCallHandler(null)
