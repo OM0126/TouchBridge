@@ -25,3 +25,10 @@
 - [x] Ubuntu AirPlay receiver integration, manual Android screen address and adaptive video bitrate. Capable Android encoders can request 60 fps.
 - [x] 74 desktop tests and 29 Flutter tests. Packaging workflow for an unsigned iPhone device build.
 - [ ] Test actual phones, AirPlay interoperability, cursor latency, refresh rates and video under congestion. Production Apple signing and distribution are pending.
+
+## 0.5.0 simplified connections
+
+- [x] Two desktop modes, QR browser trackpad and a Windows build of UxPlay with integrated discovery.
+- [x] 81 desktop tests, 29 Flutter tests and mock 120/240 Hz drag delivery. WebKit in an iPhone viewport exchanged encrypted messages and exercised clicks, movement and scrolling against mock desktop input.
+- [x] Local synthetic video test decoded 240 moving 720p frames including rotation in 3.99 seconds on an idle system and 4.30 seconds under build load.
+- [ ] Physical iPhone and Android tests with each desktop, including AirPlay discovery, audio and end-to-end latency.

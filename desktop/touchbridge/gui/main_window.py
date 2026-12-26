@@ -2,16 +2,19 @@
 
 import asyncio
 import secrets
+import socket
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QStandardPaths, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon
+import qrcode
+from PySide6.QtCore import QProcess, QProcessEnvironment, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import QNetworkInterface
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..controllers.base_controller import InputController
 from ..controllers.mock_controller import MockController
+from ..network.browser import BrowserPad
 from ..network.screen import ScreenReceiver, local
 from ..services import update
 from .viewer import Viewer
@@ -47,17 +50,19 @@ class MainWindow(QWidget):
         self.name = "TouchBridge"
         self.error = ""
         self.block_until = 0.0
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.timeout.connect(lambda: self.schedule(self.hide_radio))
+        self.mode = None
+        self.browser = None
+        self.radio_session = False
+        self.radio_lock = asyncio.Lock()
+        self.pin = ""
         self.setWindowTitle("TouchBridge")
         icon = QIcon(str(Path(__file__).with_name("icon.svg")))
         self.setWindowIcon(icon)
         self.air = None
         self.invite = QTimer(self)
         self.invite.setSingleShot(True)
-        self.invite.timeout.connect(self.idle)
-        self.resize(440, 430)
+        self.invite.timeout.connect(self.back)
+        self.resize(440, 520)
         self.setMinimumWidth(340)
         self.setStyleSheet("""
             QWidget {background:#f7f7f5; color:#202020; font-size:15px;}
@@ -73,13 +78,14 @@ class MainWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 30, 32, 30)
         layout.setSpacing(14)
-        logo = QLabel()
+        self.logo = logo = QLabel()
+        self.qr = QLabel()
         logo.setPixmap(icon.pixmap(68, 68))
         self.heading, self.detail = QLabel(), QLabel()
         self.heading.setObjectName("heading")
         self.detail.setObjectName("detail")
         layout.addStretch()
-        for label in (logo, self.heading, self.detail):
+        for label in (logo, self.heading, self.qr, self.detail):
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
@@ -93,25 +99,33 @@ class MainWindow(QWidget):
         row.addWidget(self.reject, 1)
         row.addWidget(self.button, 1)
         layout.addLayout(row)
-        self.wifi = QPushButton("Wi-Fi mouse")
-        self.wifi.clicked.connect(self.invite_mouse)
-        self.mirror = QPushButton("iPhone mirroring")
-        self.mirror.clicked.connect(self.mirror_iphone)
-        options = QHBoxLayout()
-        for option in (self.wifi, self.mirror):
-            option.setObjectName("secondary")
-            options.addWidget(option)
-        layout.addLayout(options)
+        self.mouse = QPushButton("Mouse")
+        self.share = QPushButton("Share screen")
+        self.mouse.clicked.connect(self.choose_mouse)
+        self.share.clicked.connect(self.choose_screen)
+        self.share.setObjectName("secondary")
+        for option in (self.mouse, self.share):
+            option.setMinimumHeight(62)
+            layout.addWidget(option)
+        self.settings = QPushButton("Bluetooth settings")
+        self.settings.setObjectName("secondary")
+        self.settings.clicked.connect(self.bluetooth_settings)
+        layout.addWidget(self.settings)
         self.update_button = QPushButton()
         self.update_button.setObjectName("secondary")
         self.update_button.hide()
         self.update_button.clicked.connect(self.install_update)
         layout.addWidget(self.update_button)
-        self.display("TouchBridge", "Starting Bluetooth…")
+        self.display("TouchBridge", "Starting…")
 
     def display(self, title: str, detail: str, button: str = "", action=None) -> None:
-        self.wifi.hide()
-        self.mirror.hide()
+        self.mouse.hide()
+        self.share.hide()
+        self.settings.hide()
+        self.qr.hide()
+        self.qr.clear()
+        self.logo.setVisible(self.mode is None)
+        self.update_button.setVisible(bool(self.release) and self.mode is None)
         self.heading.setText(title)
         self.detail.setText(detail)
         self.button.setText(button)
@@ -130,7 +144,7 @@ class MainWindow(QWidget):
             return
         if self.release and not self.done.is_set():
             self.update_button.setText(f"Update available · {self.release[1]}")
-            self.update_button.show()
+            self.update_button.setVisible(self.mode is None)
 
     def install_update(self):
         self.update_button.setDisabled(True)
@@ -154,7 +168,7 @@ class MainWindow(QWidget):
     def busy(self):
         return (
             self.done.is_set()
-            or self.air is not None
+            or (self.browser and self.browser.task is not None)
             or self.decision is not None
             or self.controller is not None
             or (self.receiver and self.receiver.task is not None)
@@ -180,54 +194,192 @@ class MainWindow(QWidget):
                     choices.append((priority, address))
         return "  ·  ".join(ip for _, ip in sorted(choices)[:2])
 
-    def invite_mouse(self):
-        if self.busy() or not self.screen or self.screen.task:
+    def choose_mouse(self):
+        if self.mode or self.busy():
             return
-        address = self.addresses()
-        if not address:
-            self.idle("Connect this computer to a private Wi-Fi network first.")
-            return
-        self.screen.mouse_until = asyncio.get_running_loop().time() + 120
+        self.mode = "mouse"
+        self.browser = BrowserPad(self)
+        self.display("Mouse", "Getting ready…", "Back", self.back)
+        self.invite.setTimerType(Qt.TimerType.PreciseTimer)
         self.invite.start(120000)
-        self.display(
-            address,
-            "Enter this address in Wi-Fi mouse on your phone within two minutes.",
-            "Cancel",
-            self.idle,
+        if self.screen:
+            self.screen.mouse_until = asyncio.get_running_loop().time() + 120
+        self.operation = asyncio.create_task(self.prepare_mouse(self.browser))
+
+    async def prepare_mouse(self, browser):
+        address = self.addresses().split("  ·  ")[0]
+        if address and not self.mock:
+            try:
+                await browser.start(address)
+            except OSError:
+                # Native TLS can still work if the browser port is occupied.
+                pass
+        if self.browser is not browser or not self.invite.isActive():
+            browser.stop_listening()
+            return
+        if browser.server:
+            self.show_mouse(browser.invite(), address)
+        else:
+            self.show_mouse("", address)
+        if self.mock:
+            return
+        async with self.radio_lock:
+            try:
+                if not self.receiver:
+                    await bluetooth_permission()
+                    if LINUX:
+                        from ..network.bluetooth import Bluetooth
+                    else:
+                        from ..network.qt_bluetooth import QtBluetooth as Bluetooth
+                    self.receiver = Bluetooth(self.connected, self.radio_ended)
+                    self.name = await self.receiver.start() or self.name
+                if self.browser is browser and self.invite.isActive():
+                    if LINUX:
+                        await self.receiver.show()
+                    if self.browser is browser and self.invite.isActive():
+                        self.heading.setText(self.name)
+                        self.settings.setVisible(not LINUX)
+            except (ImportError, OSError, PermissionError, RuntimeError, TimeoutError):
+                if self.receiver:
+                    await self.receiver.close()
+                    self.receiver = None
+                if self.browser is browser and self.invite.isActive():
+                    self.detail.setText(
+                        (
+                            "Scan with your phone camera on trusted Wi-Fi."
+                            if browser.server
+                            else "Turn on Bluetooth or connect to Wi-Fi and try again."
+                        )
+                        + (f"\nWi-Fi mouse · {address}" if address and self.screen else "")
+                    )
+
+    def show_mouse(self, url, address):
+        text = "Android · Choose Mouse and tap this computer."
+        if url:
+            text += "\nAny phone · Scan with Camera on trusted Wi-Fi."
+        if address and self.screen:
+            text += f"\nWi-Fi mouse · {address}"
+        self.display(self.name, text, "Back", self.back)
+        if url:
+            code = qrcode.QRCode(border=4)
+            code.add_data(url)
+            cells = code.get_matrix()
+            size = max(3, 238 // len(cells))
+            pix = QPixmap(len(cells) * size, len(cells) * size)
+            pix.fill(Qt.GlobalColor.white)
+            painter = QPainter(pix)
+            for y, row in enumerate(cells):
+                for x, dark in enumerate(row):
+                    if dark:
+                        painter.fillRect(x * size, y * size, size, size, Qt.GlobalColor.black)
+            painter.end()
+            self.qr.setPixmap(pix)
+            self.qr.show()
+
+    def bluetooth_settings(self):
+        url = (
+            "ms-settings:bluetooth"
+            if sys.platform == "win32"
+            else "x-apple.systempreferences:com.apple.BluetoothSettings"
+        )
+        QDesktopServices.openUrl(QUrl(url))
+
+    def choose_screen(self):
+        if self.mode or self.busy():
+            return
+        self.mode = "screen"
+        if self.screen:
+            self.screen.sharing = True
+        if sys.platform == "darwin":
+            self.sharing_prompt("iPhone · Use Screen Mirroring with this Mac’s AirPlay Receiver.")
+            return
+        program = (
+            Path("/usr/bin/uxplay")
+            if LINUX
+            else Path(sys.executable).parent / "AirPlay" / "uxplay.exe"
+        )
+        if self.mock or not program.is_file():
+            self.sharing_prompt("iPhone mirroring needs the latest desktop package.")
+            return
+        self.pin = str(secrets.randbelow(9000) + 1000)
+        process = self.air = QProcess(self)
+        process.finished.connect(lambda *_: self.air_ended(process))
+        process.errorOccurred.connect(lambda *_: self.air_ended(process))
+        self.air_prompt()
+        args = ["-n", "TouchBridge", "-pin", self.pin, "-fps", "60", "-s", "1280x720@60"]
+        if not LINUX:
+            env = QProcessEnvironment.systemEnvironment()
+            env.insert("GST_PLUGIN_SYSTEM_PATH_1_0", str(program.parent / "plugins"))
+            env.insert("GST_PLUGIN_PATH_1_0", "")
+            env.insert("GST_REGISTRY_FORK", "no")
+            env.insert(
+                "GST_REGISTRY",
+                str(
+                    Path(
+                        QStandardPaths.writableLocation(
+                            QStandardPaths.StandardLocation.CacheLocation
+                        )
+                    )
+                    / "airplay.bin"
+                ),
+            )
+            process.setProcessEnvironment(env)
+            process.setWorkingDirectory(str(program.parent))
+            args.extend(["-vs", "d3d11videosink"])
+        process.setStandardErrorFile(QProcess.nullDevice())
+        process.setStandardOutputFile(QProcess.nullDevice())
+        process.start(str(program), args)
+
+    def air_prompt(self):
+        self.sharing_prompt(
+            "iPhone · Control Center → Screen Mirroring → TouchBridge.\nPIN " + self.pin
         )
 
-    def mirror_iphone(self):
-        if self.air or self.busy():
-            return
-        pin = str(secrets.randbelow(9000) + 1000)
-        self.air = QProcess(self)
-        self.air.finished.connect(lambda *_: self.air_ended())
-        self.air.errorOccurred.connect(
-            lambda *_: self.air_ended("Unable to start UxPlay. Check the desktop installation.")
+    def sharing_prompt(self, apple):
+        android = (
+            "Android · Choose Share screen and tap " + self.name + "."
+            if self.screen
+            else "Android sharing unavailable. Close other receivers and restart."
         )
+        if self.screen and (address := self.addresses()):
+            android += "\n" + address
         self.display(
-            "AirPlay · " + pin,
-            "Open Control Center on your iPhone. Select Screen Mirroring, then TouchBridge on this computer.",
-            "Stop mirroring",
-            self.stop_air,
-        )
-        self.air.start(
-            "/usr/bin/uxplay", ["-n", "TouchBridge", "-pin", pin, "-fps", "60", "-s", "1280x720@60"]
+            "Share screen", f"Use the same Wi-Fi.\n\n{android}\n\n{apple}", "Stop", self.back
         )
 
     def stop_air(self):
         if self.air:
-            self.air.terminate()
-            QTimer.singleShot(1500, self.air.kill)
+            process, self.air = self.air, None
+            process.kill()
+            process.waitForFinished(1000)
 
-    def air_ended(self, reason=""):
-        if self.air:
-            self.air.deleteLater()
+    def air_ended(self, process):
+        if self.air is process:
             self.air = None
-            self.idle(reason)
+            if self.mode == "screen" and not self.busy():
+                self.sharing_prompt("iPhone mirroring stopped. Go back and try again.")
+        process.deleteLater()
+
+    def revoke(self):
+        self.invite.stop()
+        if self.screen:
+            self.screen.sharing = False
+            self.screen.mouse_until = 0
+        if self.browser:
+            self.browser.stop_listening()
+        if LINUX and self.receiver and not self.done.is_set():
+            asyncio.create_task(self.receiver.hide())
+
+    def back(self):
+        if self.busy() or (self.screen and self.screen.task):
+            return
+        self.stop_air()
+        self.idle()
 
     async def approve_mouse(self, code):
-        self.invite.stop()
+        if self.mode != "mouse":
+            return False
+        self.revoke()
         return await self.ask(
             code, "Allow Wi-Fi mouse control? Check that these digits match your phone."
         )
@@ -239,19 +391,20 @@ class MainWindow(QWidget):
         except (OSError, ImportError, RuntimeError):
             self.error = "Check input permissions and reconnect."
             return None
-        self.display(
-            "Wi-Fi mouse", "Connected on your local network", "Disconnect", self.screen.drop
-        )
+        drop = self.browser.drop if self.browser and self.browser.task else self.screen.drop
+        self.display("Mouse", "Connected on your local network", "Disconnect", drop)
         return self.controller
 
     async def approve_screen(self, code):
-        if self.busy():
+        if self.busy() or self.mode != "screen":
             return False
         return await self.ask(
             code, "Share a phone screen here? Only allow if this code matches your phone."
         )
 
     def viewer(self):
+        self.stop_air()
+        self.screen.sharing = False
         self.video = Viewer(self.screen.drop)
         self.display(
             "Screen sharing",
@@ -262,6 +415,10 @@ class MainWindow(QWidget):
         return self.video
 
     def screen_ended(self):
+        if self.air and self.mode == "screen" and not self.done.is_set():
+            # A cancelled or declined Android offer must not stop iPhone playback.
+            self.air_prompt()
+            return
         if self.video:
             self.video.stop = None
             self.video.close()
@@ -270,7 +427,7 @@ class MainWindow(QWidget):
         self.ended()
 
     async def start(self) -> None:
-        self.display("TouchBridge", "Starting Bluetooth…")
+        self.display("TouchBridge", "Starting…")
         if self.mock:
             self.name = "Demo computer"
             self.idle()
@@ -284,101 +441,24 @@ class MainWindow(QWidget):
             except (OSError, ValueError):
                 await self.screen.close()
                 self.screen = None
-        try:
-            await bluetooth_permission()
-            if LINUX:
-                from ..network.bluetooth import Bluetooth
-            else:
-                from ..network.qt_bluetooth import QtBluetooth as Bluetooth
-            self.receiver = Bluetooth(self.connected, self.ended)
-            self.name = await self.receiver.start() or "This computer"
-        except (OSError, PermissionError, TimeoutError):
-            if self.receiver:
-                await self.receiver.close()
-                self.receiver = None
-            self.idle()
-            return
-        if LINUX:
-            await self.show_radio()
-        else:
-            self.idle()
+        self.name = socket.gethostname()[:64] or "This computer"
+        self.idle()
 
-    def idle(self, message: str = "") -> None:
-        self.invite.stop()
-        if self.screen:
-            self.screen.mouse_until = 0
-        self._idle(message)
-        if not self.busy() and not (self.screen and self.screen.task):
-            self.wifi.setVisible(self.screen is not None)
-            self.mirror.setVisible(LINUX and not self.mock and Path("/usr/bin/uxplay").is_file())
-
-    def _idle(self, message: str = "") -> None:
-        if (
-            self.done.is_set()
-            or self.air is not None
-            or self.decision is not None
-            or self.controller
-            or (self.screen and self.screen.task)
-        ):
-            return
-        if not self.receiver and not self.mock:
-            self.display(
-                self.screen.name if self.screen else "TouchBridge",
-                "Screen sharing is ready on the same Wi-Fi. Turn on Bluetooth to use Mouse."
-                if self.screen
-                else "Check your network and Bluetooth settings.",
-                "Retry Bluetooth" if self.screen else "Try again",
-                lambda: self.schedule(self.start),
-            )
-            return
+    def idle(self, message=""):
+        self.revoke()
+        self.stop_air()
+        self.mode = None
+        self.browser = None
         if self.screen:
             self.screen.name = self.name[:64]
-        hint = (
-            "Choose Mouse or Share screen on your phone and tap this computer."
-            if self.screen or self.mock
-            else "Mouse is ready. Screen sharing unavailable. Restart the app to retry."
-        )
-        if self.screen and (address := self.addresses()):
-            hint += f"  ·  {address}"
-        if LINUX:
-            if self.timer.isActive():
-                self.display(self.name, message or hint + " Bluetooth visible for two minutes.")
-            else:
-                self.display(
-                    self.name,
-                    message or hint,
-                    "Show to nearby phones",
-                    lambda: self.schedule(self.show_radio),
-                )
-        else:
-            url = (
-                "ms-settings:bluetooth"
-                if sys.platform == "win32"
-                else "x-apple.systempreferences:com.apple.BluetoothSettings"
-            )
-            self.display(
-                self.name,
-                message or hint + " For first pairing, open Bluetooth settings.",
-                "Bluetooth settings",
-                lambda: QDesktopServices.openUrl(QUrl(url)),
-            )
+        self.display("TouchBridge", message or "What would you like to do?")
+        self.mouse.show()
+        self.share.show()
 
-    async def show_radio(self) -> None:
-        try:
-            if self.receiver:
-                await self.receiver.show()
-        except (OSError, TimeoutError):
-            self.idle("Check Bluetooth settings to make this computer visible.")
-            return
-        if self.decision is None and not self.controller:
-            self.timer.start(120000)
-            self.idle()
-
-    async def hide_radio(self) -> None:
-        if self.receiver:
-            await self.receiver.hide()
-        if not self.invite.isActive():
-            self.idle()
+    def radio_ended(self):
+        if self.radio_session:
+            self.radio_session = False
+            self.ended()
 
     def decide(self, allow: bool) -> None:
         if self.decision and not self.decision.done():
@@ -421,14 +501,18 @@ class MainWindow(QWidget):
             self.decision = None
 
     async def connected(self, name: str, peer: str) -> InputController | None:
-        self.timer.stop()
         if (
-            self.done.is_set()
-            or self.air is not None
+            self.mode != "mouse"
+            or self.done.is_set()
+            or self.controller is not None
+            or self.decision is not None
+            or (self.browser and self.browser.task)
             or asyncio.get_running_loop().time() < self.block_until
             or (self.screen and self.screen.task)
         ):
             return None
+        self.radio_session = True
+        self.revoke()
         if not await self.ask(
             name[:48], "Allow this phone to control your pointer and use trackpad gestures?"
         ):
@@ -463,11 +547,10 @@ class MainWindow(QWidget):
 
     async def stop(self) -> None:
         self.done.set()
-        self.timer.stop()
-        self.invite.stop()
-        if self.air:
-            self.air.kill()
-            self.air.waitForFinished(1000)
+        self.revoke()
+        self.stop_air()
+        if self.browser:
+            await self.browser.close()
         self.decide(False)
         if self.operation and not self.operation.done():
             self.operation.cancel()

@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           plist=dist/TouchBridge.app/Contents/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.4.0" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.5.0" "$plist"
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Receive your phone screen on this network." "$plist"
           for key in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription; do
             /usr/libexec/PlistBuddy -c "Add :$key string Connect your phone as a Bluetooth trackpad." "$plist"

@@ -61,7 +61,7 @@ class _LocalMouseState extends ConsumerState<LocalMouse>
     }
     FocusScope.of(context).unfocus();
     void failed() => stop(
-      'Unable to connect. Check the network and select Wi-Fi mouse on your computer.',
+      'Unable to connect. Check the network and choose Mouse on your computer.',
     );
     final link = LocalLink((value) => setState(() => code = value), (line) {
       final first = !bridge!.connected;
@@ -127,7 +127,7 @@ class _LocalMouseState extends ConsumerState<LocalMouse>
                   const SizedBox(height: 24),
                   if (client == null) ...[
                     const Text(
-                      'On the same Wi-Fi, select Wi-Fi mouse on your computer and enter the address it shows.',
+                      'On the same Wi-Fi, choose Mouse on your computer and enter the address it shows.',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 24),

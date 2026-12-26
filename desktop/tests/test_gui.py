@@ -13,8 +13,21 @@ def test_offscreen():
         window = MainWindow(mock=True)
         window.show()
         await window.start()
-        assert window.heading.text() == "Demo computer"
+        assert window.heading.text() == "TouchBridge"
+        assert window.mouse.isVisible() and window.share.isVisible()
+        assert not window.button.isVisible()
+        assert await window.connected("phone", "peer") is None
+        window.share.click()
+        assert window.mode == "screen"
+        assert not window.mouse.isVisible()
+        assert await window.connected("phone", "peer") is None
+        window.button.click()
+        assert window.mode is None
         for allow in (False, True):
+            window.mouse.click()
+            await window.operation
+            assert window.mode == "mouse"
+            assert not await window.approve_screen("123456")
             task = asyncio.create_task(window.connected("<b>phone</b>", "demo"))
             await asyncio.sleep(0)
             assert window.reject.isVisible() and window.controller is None
@@ -23,7 +36,7 @@ def test_offscreen():
             assert (controller is not None) == allow
             if controller:
                 controller.press_left()
-            window.ended()
+            window.radio_ended()
             if controller:
                 assert list(controller.events)[-2:] == [("button", "left", False), ("close",)]
         window.close()

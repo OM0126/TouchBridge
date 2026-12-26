@@ -92,7 +92,11 @@ class _ShareScreenState extends State<ShareScreen> {
         final packet = socket.receive();
         if (packet == null || packet.port != port) return;
         final pc = Computer.parse(packet.data, challenge);
-        if (pc != null) setState(() => computers[packet.address.address] = pc);
+        final previous = computers[packet.address.address];
+        if (pc != null &&
+            (previous?.name != pc.name || previous?.pin != pc.pin)) {
+          setState(() => computers[packet.address.address] = pc);
+        }
       }, onError: (_) {});
       void probe() {
         try {
@@ -108,7 +112,7 @@ class _ShareScreenState extends State<ShareScreen> {
 
       probe();
       timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        if (t.tick < 5) {
+        if (t.tick < 60) {
           probe();
           return;
         }
@@ -238,7 +242,7 @@ class _ShareScreenState extends State<ShareScreen> {
       'starting' => 'Choose what to share in the Android prompt.',
       'active' =>
         'Open the app you want to show. Protected video may appear black.',
-      _ => 'Open TouchBridge on your computer. Connect both devices to the same Wi-Fi.',
+      _ => 'Choose Share screen on your computer. Use the same Wi-Fi on both devices.',
     };
     return Scaffold(
       appBar: AppBar(title: const Text('Share screen')),
@@ -285,9 +289,9 @@ class _ShareScreenState extends State<ShareScreen> {
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => connect(pc.key),
                     ),
-                  if (phase == 'scan')
+                  if (phase == 'scan' && computers.isEmpty)
                     const Center(child: CircularProgressIndicator.adaptive())
-                  else
+                  else if (phase != 'scan')
                     OutlinedButton(
                       onPressed: _scan,
                       child: const Text('Search again'),

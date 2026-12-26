@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.0 preview
+
+Choose Mouse or Share screen on your computer. Scan a QR code for a browser trackpad on trusted Wi-Fi, or use iPhone Screen Mirroring without installing a phone app. Windows bundles the mirroring receiver. Android searches longer for computers and avoids copying frames during congestion.
+
 ## 0.4.0 preview
 
 - Send pointer motion immediately, combine bursts and add adjustable momentum, four-finger gestures and double-tap zoom.

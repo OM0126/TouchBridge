@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "touchbridge"
-version = "0.4.0.dev1"
+version = "0.5.0.dev1"
 description = "Bluetooth trackpad and local screen receiver"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gui = ["av>=14,<19", "sounddevice>=0.5,<1", "cryptography>=44,<52", "PySide6-Essentials>=6.7,<7", "qasync>=0.28,<1"]
+gui = ["websockets>=15,<17", "PyNaCl>=1.5,<2", "qrcode>=8,<9", "av>=14,<19", "sounddevice>=0.5,<1", "cryptography>=44,<52", "PySide6-Essentials>=6.7,<7", "qasync>=0.28,<1"]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "jsonschema>=4.23,<5"]
 
 [tool.setuptools.packages.find]
@@ -36,3 +36,4 @@ touchbridge = "touchbridge.main:main"
 
 [tool.setuptools.package-data]
 "touchbridge.gui" = ["*.svg"]
+"touchbridge.network" = ["pad/*"]

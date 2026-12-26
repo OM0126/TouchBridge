@@ -44,6 +44,8 @@ for plugin in (prefix / "lib/gstreamer-1.0").glob("*.dll"):
         "audiomixer",
     }:
         pending.append(Path(shutil.copy2(plugin, plugins)))
+if not any(plugins.glob("*gstd3d11.dll")) or not any(plugins.glob("*gstwasapi*.dll")):
+    raise RuntimeError("Windows video or audio sink missing")
 while pending:
     path = pending.pop()
     with pefile.PE(str(path), fast_load=True) as pe:

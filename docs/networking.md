@@ -19,3 +19,9 @@ Each media packet has one type byte and a four-byte big-endian length. K and V m
 The receiver accepts the TBM4 greeting only during an explicit two-minute invitation. The phone retrieves the temporary certificate fingerprint, pins it on the data connection and exchanges fresh random values for the six-digit code. Check both displays. One connection consumes the invitation. After approval the existing ordered mouse messages run over TLS. The screen greeting TB03 cannot request mouse input.
 
 Manual Android screen connections use the same certificate check when broadcast discovery fails. A direct address cannot overcome a network that isolates devices. iPhone mirroring uses AirPlay separately.
+
+## Desktop modes in 0.5.0
+
+Only Share screen responds to Android discovery and accepts TB03. Mouse opens the TBM4 invitation and a short-lived browser invitation on the preferred private IPv4 address, TCP 39635. Browser traffic uses the same validated v1 mouse frames. The initial HTTP page requires a trusted network. See [security](security.md).
+
+The WebSocket receives a 16-byte random connection prefix. Each binary message after it is a NaCl SecretBox record with the QR fragment key and the prefix followed by a big-endian 64-bit counter. The desktop starts at zero, the browser at one, both advance by two. The browser first sends TouchBridge/1. The desktop replies with a six-digit confirmation code, then sends ready only after approval. The receiver invalidates the invitation before prompting and releases held buttons on disconnect.

@@ -16,7 +16,19 @@ async def run() -> None:
     window.show()
     try:
         if smoke:
+            from .network.browser import FILES, PAD
+
             await window.start()
+            if not all((PAD / path).is_file() for path in FILES.values()):
+                raise RuntimeError("Browser trackpad resources missing")
+            window.mouse.click()
+            await window.operation
+            window.show_mouse("http://192.168.1.1/#demo", "192.168.1.1")
+            if window.qr.pixmap().isNull():
+                raise RuntimeError("Could not generate QR")
+            window.back()
+            window.share.click()
+            window.back()
             window.close()
         else:
             window.schedule(window.start)

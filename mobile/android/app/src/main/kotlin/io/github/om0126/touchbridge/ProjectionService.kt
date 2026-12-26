@@ -123,12 +123,13 @@ class ProjectionService : Service() {
             }
             encoder.setCallback(callback,handler)
             try {
-                if (fast) format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,250000L)
+                // Give static screens another chance to resync after a stalled write.
+                if (preferFast) format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,250000L)
                 encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
                 surface=encoder.createInputSurface()
                 encoder.start()
             } catch (failure: Exception) {
-                if (!fast) throw failure
+                if (!preferFast) throw failure
                 width=0
                 configure(w,h,false)
                 return
@@ -160,7 +161,10 @@ class ProjectionService : Service() {
             try {
                 if(stopping || info.size==0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG!=0)return
                 val key=info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME!=0
-                if(!resync || key){
+                // Avoid copying a discarded frame while the receiver catches up.
+                if (!link.hasRoom()) {
+                    resync = true
+                } else if (!resync || key) {
                     val buf=c.getOutputBuffer(i)?:return
                     val prefix=if(key)header.size else 0
                     val data=ByteArray(prefix+info.size)

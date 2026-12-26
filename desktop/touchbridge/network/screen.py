@@ -102,6 +102,7 @@ class ScreenReceiver(asyncio.DatagramProtocol):
         self.pin = b""
         self.next_offer = 0.0
         self.closed = False
+        self.sharing = False
         self.mouse_until = 0.0
 
     async def start(self, host="0.0.0.0", port=PORT):
@@ -118,7 +119,12 @@ class ScreenReceiver(asyncio.DatagramProtocol):
             raise
 
     def datagram_received(self, data, addr):
-        if self.closed or not local(addr[0]) or not re.fullmatch(rb"TB03 [a-f0-9]{8}", data):
+        if (
+            self.closed
+            or not self.sharing
+            or not local(addr[0])
+            or not re.fullmatch(rb"TB03 [a-f0-9]{8}", data)
+        ):
             return
         answer = {"name": self.name, "reply": data[5:].decode(), "pin": self.pin.hex()}
         self.transport.sendto(json.dumps(answer, ensure_ascii=False).encode(), addr)
@@ -135,6 +141,8 @@ class ScreenReceiver(asyncio.DatagramProtocol):
                 return
             hello = await asyncio.wait_for(reader.readexactly(20), 4)
             mouse = hello[:4] == b"TBM4"
+            if not mouse and not self.sharing:
+                return
             if mouse and asyncio.get_running_loop().time() >= self.mouse_until:
                 return
             if (

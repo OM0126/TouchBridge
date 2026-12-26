@@ -31,10 +31,10 @@ class ConnectionScreen extends StatelessWidget {
       'denied' => 'Allow nearby device access to find your computer.',
       'connecting' => 'Confirm the Bluetooth pairing if asked.',
       'allow' => 'Allow this phone on your computer.',
-      'failed' => 'Open TouchBridge on your computer and try again.',
+      'failed' => 'Choose Mouse on your computer and try again.',
       _ =>
         computers.isEmpty
-            ? 'Open TouchBridge on your computer and keep Bluetooth on.'
+            ? 'Choose Mouse on your computer and keep Bluetooth on.'
             : 'Tap your computer to connect.',
     };
     return Scaffold(

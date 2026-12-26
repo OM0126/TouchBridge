@@ -74,6 +74,7 @@ def test_local_screen(monkeypatch, accept):
         window.viewer.return_value = view
         server = screen.ScreenReceiver(window)
         await server.start("127.0.0.1", 0)
+        server.sharing = True
         addr = server.server.sockets[0].getsockname()
         try:
             loop = asyncio.get_running_loop()

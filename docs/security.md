@@ -15,3 +15,11 @@ Use a trusted private network. Discovery reveals the computer name and its tempo
 Both clients contact the project's public GitHub releases API at launch. No screen or pointer data is sent to GitHub. Checksum verification detects transfer errors but relies on the integrity of the release account. Android also checks for a newer version of the same package signed with the installed certificate. The OS controls the final installation. Do not grant installer access for an unexpected prompt.
 
 In 0.4.0 the optional Wi-Fi mouse mode needs an invitation on the desktop and a matching code. Decline unexpected prompts. On Ubuntu the iPhone mirroring button starts a separate UxPlay process with a fresh four-digit PIN. Use it only on trusted networks and stop mirroring when finished. The iPhone app uses personal signing and skips the Android updater.
+
+## Browser mouse and AirPlay in 0.5.0
+
+The PC serves a local page over HTTP for two minutes after you choose Mouse. **Only use the QR on a private network you trust.** A malicious network can replace the bootstrap page. Native Bluetooth and the pinned TLS app transport remain available. Never share a photo of an active code.
+
+The QR fragment holds a temporary random SecretBox key. The page clears the fragment from the current history entry. Touch data uses authenticated encryption over a local WebSocket. The receiver checks host, origin, source network, proof of key possession, invitation expiry, explicit approval and the same action limits as the native app. It closes the listener on approval, cancellation or timeout. No keys are stored for reconnection. The bundled TweetNaCl.js 1.0.3 is distributed with its license.
+
+Share screen starts a separate UxPlay process on Windows and Ubuntu with a fresh PIN. Windows bundles the experimental internal mDNS build from [UxPlay](https://github.com/FDH2/UxPlay/tree/026f9ba0a59d41002958e32f594c50d4be12c687), its source, build scripts, runtime versions and license files in the AirPlay folder. Close the sharing screen when done. Mac AirPlay Receiver is managed by macOS.

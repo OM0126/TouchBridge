@@ -136,7 +136,7 @@ class _StartScreenState extends State<StartScreen> {
                   option(
                     Icons.mouse_outlined,
                     'Mouse',
-                    Platform.isIOS ? 'Wi-Fi trackpad' : 'Bluetooth trackpad',
+                    'Use your phone as a trackpad',
                     Platform.isIOS ? const LocalMouse() : const MouseScreen(),
                     true,
                   ),
@@ -144,9 +144,7 @@ class _StartScreenState extends State<StartScreen> {
                   option(
                     Icons.cast_rounded,
                     'Share screen',
-                    Platform.isIOS
-                        ? 'AirPlay mirroring'
-                        : 'Same Wi-Fi as your PC',
+                    'Show your phone on a computer',
                     Platform.isIOS ? const AirPlayGuide() : const ShareScreen(),
                     false,
                   ),
@@ -188,15 +186,15 @@ class AirPlayGuide extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           const Text(
-            '1. Join the same Wi-Fi. On Ubuntu, select iPhone mirroring in TouchBridge. On Mac, enable AirPlay Receiver. Windows needs a separate AirPlay receiver.',
+            '1. On your computer, choose Share screen. Join the same Wi-Fi on both devices.',
           ),
           const SizedBox(height: 18),
           const Text(
-            '2. Swipe down from the top-right corner to open Control Center. Tap Screen Mirroring and select your computer.',
+            '2. Open Control Center on this iPhone. Tap Screen Mirroring, then TouchBridge or your Mac.',
           ),
           const SizedBox(height: 18),
           const Text(
-            '3. Enter the code shown on the computer. Use Stop Mirroring in Control Center to finish.',
+            '3. Enter the PIN if asked. To finish, tap Stop Mirroring in Control Center.',
           ),
         ],
       ),
