@@ -47,7 +47,7 @@ def test_screen_lan_only():
 
 
 @pytest.mark.parametrize(
-    "kind,size", [(b"K", 1048577), (b"A", 19), (b"P", 1), (b"X", 0), (b"V", 1)]
+    "kind,size", [(b"K", screen.VIDEO_LIMIT + 1), (b"A", 19), (b"P", 1), (b"X", 0), (b"V", 1)]
 )
 def test_malformed(kind, size):
     async def run():

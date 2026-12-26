@@ -29,6 +29,8 @@ class ProjectionService : Service() {
     private var surface: Surface? = null
     private var width=0
     private var height=0
+    private var sourceWidth=0
+    private var sourceHeight=0
     private var header=byteArrayOf()
     private var resync=true
     private var lastSync=0L
@@ -91,23 +93,34 @@ class ProjectionService : Service() {
         if(Build.VERSION.SDK_INT<34) handler.post { val p=realSize(); configure(p.x,p.y) }
     }
 
-    private fun configure(w:Int,h:Int, preferFast:Boolean=true) {
+    // Prefer hardware 1080p60. Keep 60 Hz at 720p before falling back to 30 Hz.
+    private fun configure(w:Int,h:Int, profile:Int=if(link.hd) 0 else 1) {
         if(stopping || w<=0 || h<=0)return
-        val scale=min(1.0,min(1280.0/max(w,h),720.0/min(w,h)))
-        val x=max(64,(w*scale).toInt()/16*16)
-        val y=max(64,(h*scale).toInt()/16*16)
-        if(x==width && y==height)return
+        if (display != null && w==sourceWidth && h==sourceHeight) return
+        val full=profile==0
+        val scale=min(1.0,min((if(full)1920.0 else 1280.0)/max(w,h),
+            (if(full)1080.0 else 720.0)/min(w,h)))
         try {
             display?.surface=null
             releaseEncoder()
-            width=x; height=y; header=byteArrayOf(); resync=true
             val encoder=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             codec=encoder
-            val fast = preferFast && Build.VERSION.SDK_INT>=29 && encoder.codecInfo.isHardwareAccelerated &&
-                runCatching { encoder.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                    .videoCapabilities!!.areSizeAndRateSupported(x,y,60.0) }.getOrDefault(false)
+            val caps=runCatching { encoder.codecInfo
+                .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities }.getOrNull()
+            // 1080 is divisible by eight, not sixteen. Respect each encoder's alignment.
+            val ax=if(profile==2)16 else max(2,caps?.widthAlignment ?: 16)
+            val ay=if(profile==2)16 else max(2,caps?.heightAlignment ?: 16)
+            val x=max(64,((w*scale).toInt()/ax)*ax)
+            val y=max(64,((h*scale).toInt()/ay)*ay)
+            val fast=profile<2 && Build.VERSION.SDK_INT>=29 && encoder.codecInfo.isHardwareAccelerated &&
+                runCatching { caps?.areSizeAndRateSupported(x,y,60.0)==true }.getOrDefault(false)
+            if (profile<2 && !fast) {
+                configure(w,h,profile+1)
+                return
+            }
+            width=x; height=y; header=byteArrayOf(); resync=true
             val fps=if(fast)60 else 30
-            targetRate=if(fast)5_000_000 else 3_500_000
+            targetRate=if(full)10_000_000 else if(fast)5_000_000 else 3_500_000
             bitrate=targetRate
             lastRateChange=SystemClock.elapsedRealtime()
             val format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,x,y).apply {
@@ -124,16 +137,17 @@ class ProjectionService : Service() {
             encoder.setCallback(callback,handler)
             try {
                 // Give static screens another chance to resync after a stalled write.
-                if (preferFast) format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,250000L)
+                if (fast) format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,250000L)
                 encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
                 surface=encoder.createInputSurface()
                 encoder.start()
             } catch (failure: Exception) {
-                if (!preferFast) throw failure
+                if (profile==2) throw failure
                 width=0
-                configure(w,h,false)
+                configure(w,h,profile+1)
                 return
             }
+            sourceWidth=w; sourceHeight=h
             val dpi=resources.displayMetrics.densityDpi
             if(display==null) {
                 display=requireNotNull(projection!!.createVirtualDisplay("TouchBridge",x,y,dpi,

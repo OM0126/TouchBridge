@@ -1,6 +1,7 @@
 """One receiver, one phone and an explicit choice for each connection."""
 
 import asyncio
+import os
 import secrets
 import socket
 import sys
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QV
 
 from ..controllers.base_controller import InputController
 from ..controllers.mock_controller import MockController
+from ..network import airplay
 from ..network.browser import BrowserPad
 from ..network.screen import ScreenReceiver, local
 from ..services import update
@@ -58,7 +60,10 @@ class MainWindow(QWidget):
         self.setWindowTitle("TouchBridge")
         icon = QIcon(str(Path(__file__).with_name("icon.svg")))
         self.setWindowIcon(icon)
-        self.air = None
+        self.air = self.air_pipe = self.air_viewer = None
+        self.apple_hint = ""
+        self.connection_timer = QTimer(self)
+        self.connection_timer.timeout.connect(self.refresh_share)
         self.invite = QTimer(self)
         self.invite.setSingleShot(True)
         self.invite.timeout.connect(self.back)
@@ -284,10 +289,30 @@ class MainWindow(QWidget):
         )
         QDesktopServices.openUrl(QUrl(url))
 
+    def screen_address(self):
+        # Prefer a phone's tethered address for screen sharing only.
+        flags = QNetworkInterface.InterfaceFlag
+        for interface in QNetworkInterface.allInterfaces():
+            if not interface.flags() & flags.IsRunning:
+                continue
+            name = interface.name()
+            label = (name + " " + interface.humanReadableName()).lower()
+            usb = any(token in label for token in ("usb", "rndis", "ipheth", "apple mobile device"))
+            if LINUX:
+                driver = (Path("/sys/class/net") / name / "device/driver").resolve().name
+                usb = usb or driver in {"ipheth", "rndis_host", "cdc_ncm", "cdc_ether"}
+            if usb:
+                for entry in interface.addressEntries():
+                    address = entry.ip().toString()
+                    if entry.ip().toIPv4Address() and ":" not in address and local(address):
+                        return "USB · " + address
+        return self.addresses()
+
     def choose_screen(self):
         if self.mode or self.busy():
             return
         self.mode = "screen"
+        self.connection_timer.start(2000)
         if self.screen:
             self.screen.sharing = True
         if sys.platform == "darwin":
@@ -302,12 +327,26 @@ class MainWindow(QWidget):
             self.sharing_prompt("iPhone mirroring needs the latest desktop package.")
             return
         self.pin = str(secrets.randbelow(9000) + 1000)
+        self.start_air(program, embedded=LINUX and airplay.compatible(program))
+
+    def start_air(self, program, embedded):
+        if embedded:
+            try:
+                self.air_pipe = airplay.AirPlayPipe(self.air_frame)
+                self.air_pipe.task.add_done_callback(self.pipe_finished)
+            except OSError:
+                self.air_pipe = None
         process = self.air = QProcess(self)
         process.finished.connect(lambda *_: self.air_ended(process))
         process.errorOccurred.connect(lambda *_: self.air_ended(process))
         self.air_prompt()
-        args = ["-n", "TouchBridge", "-pin", self.pin, "-fps", "60", "-s", "1280x720@60"]
-        if not LINUX:
+        args = ["-n", "TouchBridge", "-pin", self.pin, "-fps", "60", "-s", "1920x1080@60"]
+        if self.air_pipe:
+            args.extend(self.air_pipe.arguments())
+        elif LINUX:
+            sink = "ximagesink" if os.environ.get("DISPLAY") else "waylandsink"
+            args += ["-avdec", "-vsync", "no", "-vc", "videoconvert ! videoscale", "-vs", sink]
+        else:
             env = QProcessEnvironment.systemEnvironment()
             env.insert("GST_PLUGIN_SYSTEM_PATH_1_0", str(program.parent / "plugins"))
             env.insert("GST_PLUGIN_PATH_1_0", "")
@@ -326,9 +365,81 @@ class MainWindow(QWidget):
             process.setProcessEnvironment(env)
             process.setWorkingDirectory(str(program.parent))
             args.extend(["-vs", "d3d11videosink"])
-        process.setStandardErrorFile(QProcess.nullDevice())
-        process.setStandardOutputFile(QProcess.nullDevice())
-        process.start(str(program), args)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        process.readyReadStandardOutput.connect(lambda: self.air_status(process))
+        if LINUX and Path("/usr/bin/stdbuf").is_file():
+            process.start("/usr/bin/stdbuf", ["-oL", str(program), *args])
+        else:
+            process.start(str(program), args)
+
+    def air_status(self, process):
+        # Never log client identifiers or the PIN.
+        data = bytes(process.readAllStandardOutput()).lower()
+        if self.air is not process or self.mode != "screen":
+            return
+        if self.air_viewer:
+            if b"re-launching raop server" in data or b"lost connection with client" in data:
+                self.idle("Screen sharing stopped.")
+            return
+        if (
+            b"usingscreen=0" in data
+            or b"start audio connection" in data
+            or b"raop_rtp starting audio" in data
+        ):
+            self.apple_hint = (
+                "iPhone · For video, use Screen Mirroring (two rectangles) in "
+                "Control Center instead of the audio button. PIN " + self.pin
+            )
+            self.refresh_share()
+        if self.air_pipe and b"begin streaming to gstreamer video pipeline" in data:
+            QTimer.singleShot(4000, lambda: self.check_video(process))
+        if self.air_pipe and (b"unable to construct" in data or b"get_parse_launch error" in data):
+            self.fallback_air()
+
+    def check_video(self, process):
+        if (
+            self.air is process
+            and self.air_pipe
+            and not self.decision
+            and (not self.air_viewer or self.air_viewer.frame is None)
+        ):
+            self.fallback_air()
+
+    async def air_frame(self, data):
+        if self.mode != "screen" or not self.air_pipe:
+            return
+        if not self.air_viewer:
+            if self.screen and self.screen.task:
+                return
+            if self.screen:
+                self.screen.sharing = False
+            self.air_viewer = Viewer(self.back)
+            self.connection_timer.stop()
+            self.display("iPhone", "Receiving video…", "Stop sharing", self.back)
+        view = self.air_viewer
+        await view.video(data)
+        if self.air_viewer is view and view.frame is not None:
+            dimensions = f"{view.frame.width()} × {view.frame.height()}"
+            if not self.detail.text().startswith(dimensions):
+                self.detail.setText(dimensions + " · Double-click the video for full screen.")
+
+    def pipe_finished(self, task):
+        if task.cancelled():
+            return
+        error = task.exception()
+        if self.air_pipe and self.air_pipe.task is task and error is not None:
+            self.fallback_air()
+
+    def fallback_air(self):
+        self.stop_air()
+        if self.mode == "screen" and not self.done.is_set():
+            if self.screen:
+                self.screen.sharing = True
+            self.connection_timer.start(2000)
+            self.start_air(Path("/usr/bin/uxplay"), embedded=False)
+            self.sharing_prompt(
+                "Video restarted. Select TouchBridge again in Screen Mirroring. PIN " + self.pin
+            )
 
     def air_prompt(self):
         self.sharing_prompt(
@@ -336,28 +447,56 @@ class MainWindow(QWidget):
         )
 
     def sharing_prompt(self, apple):
+        self.apple_hint = apple
+        self.display("Share screen", "", "Stop", self.back)
+        self.refresh_share()
+
+    def refresh_share(self):
+        if self.mode != "screen" or self.air_viewer or self.video or self.decision is not None:
+            return
+        address = self.screen_address()
+        connection = (
+            "USB connected"
+            if address.startswith("USB ·")
+            else "Use USB tethering or the same local network."
+        )
         android = (
-            "Android · Choose Share screen and tap " + self.name + "."
+            "Android · Tap " + self.name + " in Share screen."
             if self.screen
             else "Android sharing unavailable. Close other receivers and restart."
         )
-        if self.screen and (address := self.addresses()):
+        if address and self.screen:
             android += "\n" + address
-        self.display(
-            "Share screen", f"Use the same Wi-Fi.\n\n{android}\n\n{apple}", "Stop", self.back
-        )
+        self.detail.setText(f"{connection}\n\n{android}\n\n{self.apple_hint}")
 
     def stop_air(self):
+        if self.air_pipe:
+            self.air_pipe.close()
+            self.air_pipe = None
+        if self.air_viewer:
+            self.air_viewer.stop = None
+            self.air_viewer.close()
+            self.air_viewer.deleteLater()
+            self.air_viewer = None
         if self.air:
             process, self.air = self.air, None
             process.kill()
-            process.waitForFinished(1000)
+            if self.done.is_set():
+                process.waitForFinished(1000)
 
     def air_ended(self, process):
         if self.air is process:
             self.air = None
-            if self.mode == "screen" and not self.busy():
-                self.sharing_prompt("iPhone mirroring stopped. Go back and try again.")
+            if self.mode == "screen" and not self.done.is_set():
+                if self.air_pipe and not self.air_viewer:
+                    self.fallback_air()
+                else:
+                    self.stop_air()
+                    if self.screen:
+                        self.screen.sharing = True
+                    self.connection_timer.start(2000)
+                    if not self.busy():
+                        self.sharing_prompt("iPhone mirroring stopped. Go back and try again.")
         process.deleteLater()
 
     def revoke(self):
@@ -403,6 +542,7 @@ class MainWindow(QWidget):
         )
 
     def viewer(self):
+        self.connection_timer.stop()
         self.stop_air()
         self.screen.sharing = False
         self.video = Viewer(self.screen.drop)
@@ -445,6 +585,7 @@ class MainWindow(QWidget):
         self.idle()
 
     def idle(self, message=""):
+        self.connection_timer.stop()
         self.revoke()
         self.stop_air()
         self.mode = None

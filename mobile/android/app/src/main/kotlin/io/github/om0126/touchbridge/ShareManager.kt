@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import io.flutter.plugin.common.MethodChannel
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
 
 class ShareManager(private val activity: Activity, private val channel: MethodChannel) {
     private var requesting: ScreenLink? = null
@@ -17,9 +19,21 @@ class ShareManager(private val activity: Activity, private val channel: MethodCh
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "audioAvailable" -> result.success(Build.VERSION.SDK_INT >= 29)
+                "usbBroadcasts" -> {
+                    thread(name = "TouchBridge USB discovery") {
+                        val addresses = runCatching {
+                            NetworkInterface.getNetworkInterfaces().toList()
+                                .filter { it.isUp && it.name.startsWithAnyUsbPrefix() }
+                                .flatMap { it.interfaceAddresses }
+                                .mapNotNull { it.broadcast?.hostAddress }
+                                .distinct()
+                        }.getOrDefault(emptyList())
+                        activity.runOnUiThread { result.success(addresses) }
+                    }
+                }
                 "connect" -> {
                     stop()
-                    val link = ScreenLink(call.argument<String>("ip")!!,call.argument<String>("pin")!!)
+                    val link = ScreenLink(call.argument<String>("ip")!!,call.argument<String>("pin")!!,call.argument<Boolean>("hd")==true)
                     current = link
                     link.event = { key, value ->
                         if (current === link) {
@@ -92,3 +106,7 @@ class ShareManager(private val activity: Activity, private val channel: MethodCh
         channel.setMethodCallHandler(null)
     }
 }
+
+
+private fun String.startsWithAnyUsbPrefix() =
+    startsWith("rndis") || startsWith("usb") || startsWith("ncm") || startsWith("tether")

@@ -1,6 +1,6 @@
-# Install TouchBridge 0.5.0
+# Install TouchBridge 0.6.0
 
-[Get the apps](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.5.0). Install **0.5.0 on Android and on the computer**. Users on 0.3.0 or 0.4.0 can use Update on Android and desktop. Earlier versions need a manual upgrade. Close the old desktop receiver before upgrading.
+[Get the apps](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.6.0). Install **0.6.0 on Android and on the computer**. Users on 0.3.0 through 0.5.0 can use Update on Android and desktop. Earlier versions need a manual upgrade. Close the old desktop receiver before upgrading.
 
 ## Computer
 
@@ -11,16 +11,25 @@
 
 Windows and Mac builds are experimental. OS protections may block these previews because they lack trusted publisher signatures or notarization.
 
+## Share by cable
+
+Plug an unlocked phone into the computer with a USB data cable. A charging-only cable will not work.
+
+- **iPhone** — Tap Trust if asked. Turn on [Personal Hotspot](https://support.apple.com/en-us/111856) and choose USB Only if offered. The Ubuntu package includes USB networking support. AirPlay discovery over this link is experimental on Linux and may fail if the phone blocks multicast.
+- **Android** — Enable [USB tethering](https://support.google.com/android/answer/9059108) under Hotspot and tethering. On some phones this is under Connections. Use Linux or Windows for this option.
+
+Then choose **Share screen** on the computer and follow the phone steps below. The cable carries a local network connection. On supported devices you can leave Wi-Fi and Bluetooth off. Tethering may require carrier support and the computer may use mobile data for other traffic. If the computer never appears, use the same private network on both devices.
+
 ## iPhone
 
-Use the computer package and your iPhone’s built-in apps. Join the same trusted private Wi-Fi.
+Use the computer package and your iPhone’s built-in apps. For the browser mouse join the same trusted private Wi-Fi.
 
 - **Mouse** — Click Mouse on your computer. Scan the QR using iPhone Camera, open the link and check both codes before clicking Allow. Slide one finger to point, tap to click, and slide two fingers to scroll. The QR expires in two minutes. Choose Mouse again for a new session. The page loads locally over HTTP and requires a trusted network.
-- **Share screen** — Click Share screen on your computer. In iPhone Control Center tap Screen Mirroring, choose TouchBridge and enter the displayed PIN. On compatible Macs enable AirPlay Receiver first and select the Mac name. Use Stop Mirroring in Control Center to finish. [Apple instructions](https://support.apple.com/en-us/102661).
+- **Share screen** — Click Share screen on your computer. In iPhone Control Center tap **Screen Mirroring** (two overlapping rectangles), choose TouchBridge and enter the displayed PIN. On compatible Macs enable AirPlay Receiver first and select the Mac name. Use Stop Mirroring in Control Center to finish. [Apple instructions](https://support.apple.com/en-us/102661).
 
 ### Optional native iPhone build
 
-The [Flutter iPhone IPA](https://github.com/OM0126/TouchBridge/releases/download/preview-0.5.0/touchbridge-iphone-unsigned.ipa) is an unsigned device build. Opening it in Safari alone cannot install it. It needs a signing tool and your own Apple account. For a personal build using Xcode on a Mac, clone the release, run `flutter pub get` in mobile, open ios/Runner.xcworkspace, select your signing team and a unique bundle ID, connect your iPhone, and run `flutter run --release` from mobile. Free personal provisioning expires after seven days. [Apple account options](https://developer.apple.com/support/compare-memberships/) · [Flutter setup](https://docs.flutter.dev/platform-integration/ios/setup).
+The [Flutter iPhone IPA](https://github.com/OM0126/TouchBridge/releases/download/preview-0.6.0/touchbridge-iphone-unsigned.ipa) is an unsigned device build. Opening it in Safari alone cannot install it. It needs a signing tool and your own Apple account. For a personal build using Xcode on a Mac, clone the release, run `flutter pub get` in mobile, open ios/Runner.xcworkspace, select your signing team and a unique bundle ID, connect your iPhone, and run `flutter run --release` from mobile. Free personal provisioning expires after seven days. [Apple account options](https://developer.apple.com/support/compare-memberships/) · [Flutter setup](https://docs.flutter.dev/platform-integration/ios/setup).
 
 Open Mouse, grant local network access and use the Wi-Fi mouse instructions below. This version has no App Store or TestFlight distribution.
 
@@ -30,11 +39,11 @@ Select **Mouse** on the computer to open a two-minute invitation. Choose **Mouse
 
 ## Android
 
-Download the [preview APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.5.0/touchbridge-android-debug.apk) on Android 7 or later and open it. Android may ask whether your browser can install apps from this source. Check that the download is from this project's GitHub release. You can remove that permission after installation.
+Download the [preview APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.6.0/touchbridge-android-debug.apk) on Android 7 or later and open it. Android may ask whether your browser can install apps from this source. Check that the download is from this project's GitHub release. You can remove that permission after installation.
 
 ## Share screen
 
-1. Use the same private Wi-Fi network, or a computer connected by Ethernet to the same router. Choose **Share screen** on the computer.
+1. Connect by USB tethering or use the same private network. Choose **Share screen** on the computer.
 2. On Android select **Share screen** and tap the computer name. If missing, select **Enter computer address** and type the private IPv4 address shown on the computer. Confirm the six digits match on both screens before selecting **Allow** on the computer.
 3. Optional on Android 10 and later, enable **Share media audio** for apps that allow it. Android uses the recording permission for playback capture. TouchBridge captures media and games, with no microphone input.
 4. Tap **Start sharing** and confirm Android's screen capture prompt. Choose the app or screen you want to show. Double-click the video on the computer for full screen. Press Escape to leave full screen.

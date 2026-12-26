@@ -2,11 +2,11 @@
 
 Use your phone as a trackpad or show its screen on your computer.
 
-[Windows x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.5.0/touchbridge-windows-x64.zip) · [Ubuntu 24.04 x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.5.0/touchbridge-ubuntu-amd64.deb) · [Mac and all downloads](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.5.0) · [Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.5.0/touchbridge-android-debug.apk)
+[Windows x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.6.0/touchbridge-windows-x64.zip) · [Ubuntu 24.04 x64](https://github.com/OM0126/TouchBridge/releases/download/preview-0.6.0/touchbridge-ubuntu-amd64.deb) · [Mac and all downloads](https://github.com/OM0126/TouchBridge/releases/tag/preview-0.6.0) · [Android APK](https://github.com/OM0126/TouchBridge/releases/download/preview-0.6.0/touchbridge-android-debug.apk)
 
 ## Start on the computer
 
-Open TouchBridge and select **Mouse** or **Share screen**. Use the same trusted private Wi-Fi on both devices for everything except Bluetooth.
+Open TouchBridge and select **Mouse** or **Share screen**. For screen sharing, use [USB tethering](docs/installation.md#share-by-cable) where supported or join the same private network. The browser mouse needs a trusted home network.
 
 | Choose on PC | iPhone, no app required | Android |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Open TouchBridge and select **Mouse** or **Share screen**. Use the same trusted 
 
 Only allow a connection you initiated. Check that any codes match. For the browser mouse the PC serves the page locally over HTTP. Use only on a trusted home network. [Security details](docs/security.md)
 
-Windows includes an experimental UxPlay receiver. Extract the entire ZIP and run TouchBridge.exe. On Ubuntu the package manager installs UxPlay. On supported Macs enable AirPlay Receiver. Some streaming apps block capture. Wireless latency depends on the devices and network.
+Windows includes an experimental UxPlay receiver. Extract the entire ZIP and run TouchBridge.exe. On Ubuntu the package manager installs UxPlay. On supported Macs enable AirPlay Receiver. Some streaming apps block capture. Screen sharing targets up to 1080p at 60 fps. Actual quality and delay depend on both devices and the link. iPhone mirroring over USB on Linux is experimental.
 
 [Installation](docs/installation.md) · [Gestures](docs/gestures.md) · [Troubleshooting](docs/troubleshooting.md)
 

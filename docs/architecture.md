@@ -12,8 +12,10 @@ See [connection details](networking.md), [gestures](gestures.md) and [hardware c
 
 ## Screen sharing
 
-The phone looks for desktop receivers on the private network. Android asks for capture consent on every session. A foreground service sends the chosen app or screen from MediaProjection to a MediaCodec input surface. H.264 output is capped at a target of 60 frames per second for capable hardware encoders or 30 otherwise with a 1280 by 720 bounding box, rotated for portrait. Optional Android playback capture provides mono 48 kHz PCM audio.
+The phone looks for desktop receivers on the private network. Android asks for capture consent on every session. A foreground service sends the chosen app or screen from MediaProjection to a MediaCodec input surface. With a compatible receiver Android targets H.264 at 1920 by 1080 and 60 fps, then 720p at 60 or 30 fps according to encoder support. The bounds rotate for portrait and preserve the aspect ratio. Optional Android playback capture provides mono 48 kHz PCM audio.
 
 The desktop uses PyAV to decode on a worker thread. Qt draws only the latest completed image. A bounded audio queue feeds PortAudio. Each decoded video packet returns a receipt. The phone allows three outstanding video frames. If it gets behind, it waits for a new keyframe before sending more video. Orientation changes reuse the virtual display with a resized encoder surface. See [connection details](networking.md).
+
+iPhone uses Screen Mirroring. On Ubuntu 24.04, UxPlay 1.68 sends H.264 access units through a private FIFO to the same Qt viewer. UxPlay handles audio separately. If the video pipeline fails to start, TouchBridge retries with an external software decoder and asks the user to reconnect. Windows uses UxPlay with Direct3D and macOS uses AirPlay Receiver.
 
 Checks for GitHub releases run separately from local input and sharing. The user must choose to download. The apps compare the download against GitHub's SHA-256 digest before opening a system installer or archive utility.

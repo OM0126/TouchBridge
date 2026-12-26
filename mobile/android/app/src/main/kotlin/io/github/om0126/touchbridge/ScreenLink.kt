@@ -22,7 +22,7 @@ import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
 /** A single pinned TLS socket. Never block the encoder or Flutter on network writes. */
-class ScreenLink(private val ip: String, private val pin: String) {
+class ScreenLink(private val ip: String, private val pin: String, val hd: Boolean) {
     val closed = AtomicBoolean()
     @Volatile var approved = false
     @Volatile private var socket: Socket? = null
@@ -120,7 +120,7 @@ class ScreenLink(private val ip: String, private val pin: String) {
     fun hasRoom() = inFlight.get()<3 && frames.remainingCapacity()>0
 
     fun video(key:Boolean, bytes:ByteArray):Boolean {
-        if (closed.get() || inFlight.get() >= 3 || bytes.size !in 1..1048576) return false
+        if (closed.get() || inFlight.get() >= 3 || bytes.size !in 1..(if (hd) 3*1024*1024 else 1024*1024)) return false
         inFlight.incrementAndGet()
         if (frames.offer((if(key)'K' else 'V') to bytes)) return true
         inFlight.decrementAndGet()

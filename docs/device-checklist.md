@@ -15,3 +15,9 @@ Record the OS, adapter and app versions. Avoid sharing Bluetooth addresses or pe
 - [ ] Try portrait and landscape, single-app and full-screen capture, and local video with optional media audio. Verify the viewer closes when Android stops projecting and vice versa.
 - [ ] Test congestion, disconnect and reconnect. Measure phone-to-display latency with a camera and a moving on-screen clock.
 - [ ] Check the offline home page, update availability, user cancellation, signing mismatch and update from an installed 0.3.0 preview to a later build.
+
+## Wired screen sharing
+
+- [ ] Turn off Wi-Fi and Bluetooth. Connect a USB data cable, trust the computer and enable tethering. Check discovery and disconnect by unplugging the cable.
+- [ ] On iPhone try audio alone, then select Screen Mirroring. Verify the Home Screen, rotation, full screen, reconnect and an unprotected video with audio on Ubuntu.
+- [ ] Check Android automatic and manual USB connections. Measure delivered resolution, frame rate and latency for a moving 1080p source on both phones.

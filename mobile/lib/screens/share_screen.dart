@@ -12,7 +12,8 @@ const port = 39634;
 
 class Computer {
   final String name, pin;
-  const Computer(this.name, this.pin);
+  final bool hd;
+  const Computer(this.name, this.pin, {this.hd = false});
   static Computer? parse(List<int> data, String challenge) {
     if (data.length > 512) return null;
     try {
@@ -26,7 +27,7 @@ class Computer {
           !RegExp(r'^[0-9a-f]{64}$').hasMatch(pin)) {
         return null;
       }
-      return Computer(name, pin);
+      return Computer(name, pin, hd: json['hd'] == true);
     } catch (_) {
       return null;
     }
@@ -98,22 +99,36 @@ class _ShareScreenState extends State<ShareScreen> {
           setState(() => computers[packet.address.address] = pc);
         }
       }, onError: (_) {});
-      void probe() {
-        try {
-          socket.send(
-            ascii.encode('TB03 $challenge'),
-            InternetAddress('255.255.255.255'),
-            port,
-          );
-        } on SocketException {
-          /* Retry while searching. */
+      var targets = <String>[];
+      Future<void> probe(int tick) async {
+        if (tick % 3 == 0) {
+          try {
+            targets =
+                await channel.invokeListMethod<String>('usbBroadcasts') ?? [];
+          } on PlatformException {
+            targets = [];
+          } on MissingPluginException {
+            targets = [];
+          }
+        }
+        if (!mounted || id != generation) return;
+        for (final target in {...targets, '255.255.255.255'}) {
+          try {
+            socket.send(
+              ascii.encode('TB03 $challenge'),
+              InternetAddress(target),
+              port,
+            );
+          } on SocketException {
+            // A cable can disappear while the other interface remains available.
+          }
         }
       }
 
-      probe();
+      unawaited(probe(0));
       timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        if (t.tick < 60) {
-          probe();
+        if (t.tick < 90) {
+          unawaited(probe(t.tick));
           return;
         }
         _closeScan();
@@ -186,13 +201,13 @@ class _ShareScreenState extends State<ShareScreen> {
     try {
       final pin = await certificatePin(address);
       if (!mounted || id != generation) return;
-      computers[address] = Computer(address, pin);
+      computers[address] = Computer(address, pin, hd: true);
       await connect(address);
     } on Exception {
       if (mounted && id == generation) {
         setState(() {
           phase = 'idle';
-          message = 'Computer unreachable. On a hotspot or guest network, devices may be isolated.';
+          message = 'Check USB tethering or your local network and try again.';
         });
       }
     }
@@ -207,7 +222,11 @@ class _ShareScreenState extends State<ShareScreen> {
       phase = 'connecting';
       message = '';
     });
-    await channel.invokeMethod<void>('connect', {'ip': ip, 'pin': pc.pin});
+    await channel.invokeMethod<void>('connect', {
+      'ip': ip,
+      'pin': pc.pin,
+      'hd': pc.hd,
+    });
   }
 
   Future<void> stop() async {
@@ -242,7 +261,7 @@ class _ShareScreenState extends State<ShareScreen> {
       'starting' => 'Choose what to share in the Android prompt.',
       'active' =>
         'Open the app you want to show. Protected video may appear black.',
-      _ => 'Choose Share screen on your computer. Use the same Wi-Fi on both devices.',
+      _ => 'Choose Share screen on your computer. Connect a USB data cable and enable USB tethering, or use the same Wi-Fi.',
     };
     return Scaffold(
       appBar: AppBar(title: const Text('Share screen')),

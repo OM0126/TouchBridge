@@ -32,3 +32,9 @@
 - [x] 81 desktop tests, 29 Flutter tests and mock 120/240 Hz drag delivery. WebKit in an iPhone viewport exchanged encrypted messages and exercised clicks, movement and scrolling against mock desktop input.
 - [x] Local synthetic video test decoded 240 moving 720p frames including rotation in 3.99 seconds on an idle system and 4.30 seconds under build load.
 - [ ] Physical iPhone and Android tests with each desktop, including AirPlay discovery, audio and end-to-end latency.
+
+## 0.6.0 screen sharing
+
+- [x] Ubuntu iPhone video viewer, recovery when video never starts, USB tethering discovery and a 1080p60 target. Mouse behavior is unchanged.
+- [x] 87 desktop tests and 29 Flutter tests. UxPlay startup and synthetic GStreamer video handoff passed on Ubuntu. A local synthetic stream decoded 240 moving 1080p frames including rotation in 3.99 seconds.
+- [ ] Verify iPhone AirPlay over USB on Linux, real phone capture, sustained frame delivery and end-to-end delay. Synthetic results exclude phone capture and the physical link.

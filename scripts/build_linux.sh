@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Build on Ubuntu amd64"; exit 1; }
-version=${TB_VERSION:-0.5.0~dev1}
+version=${TB_VERSION:-0.6.0~dev1}
 dpkg --validate-version "$version"
 mkdir -p dist
 stage=$(mktemp -d)
@@ -22,7 +22,7 @@ Architecture: amd64
 Maintainer: Om Yengantiwar <OM0126@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: python3.12, uxplay, avahi-daemon, gstreamer1.0-libav, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-good, gstreamer1.0-x, libportaudio2, bluez, acl, pkexec, libgl1, libegl1, libdbus-1-3, libglib2.0-0t64, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxcb-randr0, libxcb-render-util0, libxcb-image0, libxcb-sync1, libxcb-xfixes0, libx11-xcb1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1
+Depends: python3.12, uxplay, avahi-daemon, usbmuxd, ipheth-utils, gstreamer1.0-libav, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-good, gstreamer1.0-x, libportaudio2, bluez, acl, pkexec, libgl1, libegl1, libdbus-1-3, libglib2.0-0t64, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxcb-randr0, libxcb-render-util0, libxcb-image0, libxcb-sync1, libxcb-xfixes0, libx11-xcb1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1
 Description: Bluetooth trackpad and screen receiver for Ubuntu
  Control the pointer or mirror the screen from Android and iPhone.
 CONTROL

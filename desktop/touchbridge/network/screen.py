@@ -26,7 +26,8 @@ NETWORKS = tuple(
     ipaddress.ip_network(cidr)
     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
 )
-LIMITS = {b"K": 1048576, b"V": 1048576, b"A": 1920, b"P": 0}
+VIDEO_LIMIT = 3 * 1024 * 1024
+LIMITS = {b"K": VIDEO_LIMIT, b"V": VIDEO_LIMIT, b"A": 1920, b"P": 0}
 
 
 def local(ip: str) -> bool:
@@ -126,7 +127,7 @@ class ScreenReceiver(asyncio.DatagramProtocol):
             or not re.fullmatch(rb"TB03 [a-f0-9]{8}", data)
         ):
             return
-        answer = {"name": self.name, "reply": data[5:].decode(), "pin": self.pin.hex()}
+        answer = {"name": self.name, "reply": data[5:].decode(), "pin": self.pin.hex(), "hd": True}
         self.transport.sendto(json.dumps(answer, ensure_ascii=False).encode(), addr)
 
     async def receive(self, reader, writer):

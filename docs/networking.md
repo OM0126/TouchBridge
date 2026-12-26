@@ -12,7 +12,7 @@ The desktop listens on IPv4 port 39634 for UDP discovery and TCP with TLS. Andro
 
 Android checks the TLS certificate against the discovery fingerprint. Compare the six displayed digits before approving. Both apps derive them from the certificate fingerprint and fresh random values from both ends. The desktop only replies Y after explicit approval. This session never opens the mouse controller.
 
-Each media packet has one type byte and a four-byte big-endian length. K and V mark H.264 keyframes and dependent frames up to one MiB. A carries up to 1920 bytes of signed little-endian mono audio. P has no payload. V acknowledges video decode and P answers a keepalive. Closing either end stops sharing. No media server is required.
+Each media packet has one type byte and a four-byte big-endian length. K and V mark H.264 keyframes and dependent frames up to three MiB on 0.6.0 receivers, which advertise hd in discovery. Older receivers accept one MiB. Upgrade both ends before entering an address manually. A carries up to 1920 bytes of signed little-endian mono audio. P has no payload. V acknowledges video decode and P answers a keepalive. Closing either end stops sharing. No media server is required.
 
 ## Wi-Fi mouse in 0.4.0
 
@@ -25,3 +25,7 @@ Manual Android screen connections use the same certificate check when broadcast 
 Only Share screen responds to Android discovery and accepts TB03. Mouse opens the TBM4 invitation and a short-lived browser invitation on the preferred private IPv4 address, TCP 39635. Browser traffic uses the same validated v1 mouse frames. The initial HTTP page requires a trusted network. See [security](security.md).
 
 The WebSocket receives a 16-byte random connection prefix. Each binary message after it is a NaCl SecretBox record with the QR fragment key and the prefix followed by a big-endian 64-bit counter. The desktop starts at zero, the browser at one, both advance by two. The browser first sends TouchBridge/1. The desktop replies with a six-digit confirmation code, then sends ready only after approval. The receiver invalidates the invitation before prompting and releases held buttons on disconnect.
+
+## USB tethering in 0.6.0
+
+Tethering provides a local IP interface over USB. Android sends extra discovery probes on tether interfaces. Manual connections use the same TLS session and approval code. AirPlay still requires multicast discovery. The receiver may also be reachable on other active local interfaces.

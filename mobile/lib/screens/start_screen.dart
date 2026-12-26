@@ -186,7 +186,7 @@ class AirPlayGuide extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           const Text(
-            '1. On your computer, choose Share screen. Join the same Wi-Fi on both devices.',
+            '1. Choose Share screen on your computer. Use the same Wi-Fi or connect by USB with Personal Hotspot enabled.',
           ),
           const SizedBox(height: 18),
           const Text(

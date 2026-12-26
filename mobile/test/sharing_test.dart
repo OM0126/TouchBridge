@@ -13,6 +13,16 @@ void main() {
       jsonEncode({'name': 'Desktop', 'pin': 'a' * 64, 'reply': 'abcd1234'}),
     );
     expect(Computer.parse(bytes, 'abcd1234')?.name, 'Desktop');
+    expect(Computer.parse(bytes, 'abcd1234')?.hd, isFalse);
+    final hd = utf8.encode(
+      jsonEncode({
+        'name': 'PC',
+        'reply': 'abcd1234',
+        'pin': 'a' * 64,
+        'hd': true,
+      }),
+    );
+    expect(Computer.parse(hd, 'abcd1234')?.hd, isTrue);
     expect(Computer.parse(bytes, 'old'), isNull);
     expect(Computer.parse([255, 13], 'abcd1234'), isNull);
     expect(Computer.parse(List.filled(513, 32), 'abcd1234'), isNull);

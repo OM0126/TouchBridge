@@ -13,7 +13,9 @@ from PySide6.QtWidgets import QWidget
 class Decoder:
     def __init__(self):
         self.codec = av.CodecContext.create("h264", "r")
-        self.codec.thread_count = 1
+        self.codec.thread_count = 2
+        self.codec.thread_type = "SLICE"
+        self.reformatter = av.video.reformatter.VideoReformatter()
         self.codec.options = {"max_pixels": "2097152"}
         self.codec.flags |= av.codec.context.Flags.low_delay
 
@@ -22,9 +24,9 @@ class Decoder:
         if not frames:
             return None
         frame = frames[-1]
-        if max(frame.width, frame.height) > 1280 or frame.width * frame.height > 1280 * 720:
+        if max(frame.width, frame.height) > 1920 or min(frame.width, frame.height) > 1088:
             raise ValueError("Unexpected video size")
-        rgb = frame.reformat(format="rgb24")
+        rgb = self.reformatter.reformat(frame, format="rgb24")
         plane = rgb.planes[0]
         return QImage(
             memoryview(plane), rgb.width, rgb.height, plane.line_size, QImage.Format.Format_RGB888

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.0 preview
+
+Ubuntu now opens iPhone video in the TouchBridge viewer and offers recovery when video fails to start. Screen sharing can use USB tethering on supported devices and targets up to 1080p at 60 fps. iPhone USB discovery on Linux is experimental. Mouse controls are unchanged.
+
 ## 0.5.0 preview
 
 Choose Mouse or Share screen on your computer. Scan a QR code for a browser trackpad on trusted Wi-Fi, or use iPhone Screen Mirroring without installing a phone app. Windows bundles the mirroring receiver. Android searches longer for computers and avoids copying frames during congestion.
