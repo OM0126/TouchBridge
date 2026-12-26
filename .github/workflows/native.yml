@@ -26,6 +26,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Intel builds may compile cryptography from source. Link the matching
+      # OpenSSL statically so PyInstaller cannot substitute Python's libssl.
+      - name: Configure Intel Mac OpenSSL
+        if: matrix.target == 'macos-x64'
+        run: |
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          echo "OPENSSL_STATIC=1" >> "$GITHUB_ENV"
       - run: python -m pip install "./desktop[gui]" "pyinstaller>=6.14,<7"
       - run: python desktop/packaging/build_native.py
       - name: Configure, test and archive macOS app
